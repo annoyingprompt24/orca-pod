@@ -9,19 +9,30 @@ header{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1
 header h1{font-size:16px;margin:0 8px 0 0}.sp{flex:1}
 button,input,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
 button{cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-body{display:flex;flex-direction:column;height:100vh}#board{flex:1;min-height:0;overflow-y:auto;display:grid;align-content:start;grid-template-columns:repeat(6,minmax(190px,1fr));gap:10px;padding:12px 16px;overflow-x:auto}
+body{display:flex;flex-direction:column;height:100vh}#board{flex:1;min-height:0;overflow-y:auto;display:grid;align-content:start;grid-template-columns:repeat(7,minmax(170px,1fr));gap:10px;padding:12px 16px;overflow-x:auto}
 #term{height:220px;border-top:1px solid var(--line);display:flex;flex-direction:column;background:#0d1117;color:#c9d1d9}
 #termbar{display:flex;gap:8px;align-items:center;padding:4px 12px;font-size:12px;color:#8b949e;border-bottom:1px solid #30363d}
 #termbar button{padding:1px 8px;font-size:12px;background:transparent;color:inherit;border-color:#30363d}
 #out{flex:1;overflow:auto;margin:0;padding:8px 12px;font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;background:transparent;border-radius:0;max-height:none}
 #out .e{color:#f85149}#out .s{color:#7ee787}
+#wrap{flex:1;min-height:0;display:flex}#main{flex:1;min-width:0;display:flex;flex-direction:column}
+#attn{display:flex;gap:6px;flex-wrap:wrap;padding:6px 16px;border-bottom:1px solid var(--line)}#attn:empty{display:none}
+.chip{font-size:12px;padding:2px 8px;border-radius:10px;border:1px solid var(--line)}
+.chip.warn{border-color:#d97706;color:#d97706}.chip.bad{border-color:var(--bad);color:var(--bad)}.chip.ok{border-color:var(--ok);color:var(--ok)}.chip.info{color:var(--muted)}
+#adv{width:340px;border-left:1px solid var(--line);display:none;flex-direction:column;background:var(--card)}#adv.on{display:flex}
+#advbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-weight:600}
+#chat{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.msg{white-space:pre-wrap;font-size:13px;line-height:1.4;padding:7px 10px;border-radius:8px;max-width:95%}
+.msg.user{align-self:flex-end;background:var(--accent);color:#fff}.msg.advisor{background:var(--bg);border:1px solid var(--line)}
+.msg .act{display:block;margin-top:6px;width:100%;text-align:left}.msg .act[disabled]{opacity:.5}
+#advin{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line)}#advin textarea{flex:1;resize:none}
 .col{background:color-mix(in srgb,var(--line) 30%,transparent);border-radius:8px;min-height:60vh;padding:8px}
 .col h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:2px 4px 8px}
 .col.over{outline:2px dashed var(--accent)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px;cursor:grab}
 .card .id{color:var(--muted);font-size:11px}.card .t{font-weight:600;margin:2px 0}
-.card .m{font-size:12px;color:var(--muted)}.card.running{border-color:var(--accent)}.card.failed{border-color:var(--bad)}
-.err{color:var(--bad)}.blocked{color:var(--muted);font-style:italic}
+.card .m{font-size:12px;color:var(--muted)}.card.running{border-color:var(--accent)}.card.failed{border-color:var(--bad)}.card.blocked{border-color:#d97706}
+.err{color:var(--bad)}.waiting{color:var(--muted);font-style:italic}
 dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);width:min(720px,94vw);padding:16px}
 dialog::backdrop{background:#0008}dialog label{display:block;margin:8px 0 2px;font-size:12px;color:var(--muted)}
 dialog input,dialog textarea{width:100%}pre{background:var(--bg);padding:8px;border-radius:6px;max-height:260px;overflow:auto;white-space:pre-wrap;font-size:12px}
@@ -32,16 +43,24 @@ dialog input,dialog textarea{width:100%}pre{background:var(--bg);padding:8px;bor
   <button id="scopeBtn">Scope</button>
   <button id="planBtn" class="primary">Plan with agent</button>
   <button id="addBtn">+ Task</button>
+  <button id="advBtn">Advisor</button>
   <span class="sp"></span><span id="msg"></span>
   <span id="rinfo" class="m"></span>
   <button id="openBtn" title="Open the project folder">Open folder</button>
   <button id="runBtn"></button>
 </header>
+<div id="attn"></div>
+<div id="wrap"><div id="main">
 <div id="board"></div>
 
 <div id="term"><div id="termbar"><span>Output</span><span class="sp"></span>
   <label><input type="checkbox" id="follow" checked style="width:auto"> follow</label><button id="clr">Clear</button></div>
   <pre id="out"></pre></div>
+</div>
+<aside id="adv"><div id="advbar"><span>Advisor</span><span class="sp"></span><button id="briefBtn">Brief me</button></div>
+  <div id="chat"></div>
+  <div id="advin"><textarea id="advtxt" rows="2" placeholder="Ask about status, scope, next steps…"></textarea><button id="advSend" class="primary">Send</button></div></aside>
+</div>
 
 <dialog id="dlg"><form method="dialog" id="form"></form></dialog>
 
@@ -59,6 +78,7 @@ async function refresh(){
   const r=S.runner;
   $('#runBtn').textContent=r.enabled?'Pause workers':'Start workers';
   $('#rinfo').textContent=`${r.active.length}/${r.concurrency} running`+(r.worktrees?'':' · shared tree (no commits yet)');
+  $('#attn').innerHTML=S.attention.map(a=>`<span class="chip ${a.level}">${esc(a.text)}</span>`).join('');
   $('#msg').innerHTML=S.planning.busy?'Planning…':S.planning.error?`<span class="err">${esc(S.planning.error)}</span>`:'';
   $('#planBtn').disabled=S.planning.busy;
   if(!$('#dlg').open) render();
@@ -70,7 +90,8 @@ function render(){
       const wait=t.deps.filter(d=>!done.has(d));
       return `<div class="card ${t.status}" draggable="true" data-id="${t.id}">
         <div class="id">${t.id}${t.deps.length?' ← '+t.deps.join(', '):''}</div><div class="t">${esc(t.title)}</div>
-        ${t.status==='ready'&&wait.length?`<div class="m blocked">waiting on ${wait.join(', ')}</div>`:''}
+        ${t.status==='ready'&&wait.length?`<div class="m waiting">waiting on ${wait.join(', ')}</div>`:''}
+        ${t.status==='blocked'?`<div class="m">❓ ${esc(t.question.slice(0,110))}${S.drafting.includes(t.id)?' · drafting answer…':t.draft?' · draft ready':''}</div>`:''}
         ${t.error?`<div class="m err">${esc(t.error.slice(0,90))}</div>`:''}
         ${t.branch&&t.status==='review'?`<div class="m">branch ${esc(t.branch)}</div>`:''}</div>`}).join('')+'</div>').join('');
   document.querySelectorAll('.card').forEach(c=>{
@@ -96,6 +117,11 @@ async function taskDialog(id){
     <label>Depends on (comma-separated ids)</label><input id="f-deps" value="${esc(t.deps.join(', '))}">
     <label>Inputs (one per line)</label><textarea id="f-in" rows="2">${esc(t.inputs.join('\n'))}</textarea>
     <label>Outputs (one per line)</label><textarea id="f-out" rows="2">${esc(t.outputs.join('\n'))}</textarea>
+    ${t.status==='blocked'?`<label>Question from the agent</label><pre>${esc(t.question)}</pre>
+      <label>Your answer ${S.drafting.includes(id)?'(advisor is drafting…)':t.draft?'(advisor draft, edit freely)':''}</label>
+      <textarea id="f-ans" rows="4">${esc(t.draft)}</textarea>
+      <div class="row"><button type="button" id="draft">Ask advisor to draft</button><button type="button" id="send" class="primary">Send answer → ready</button></div>`:''}
+    ${t.qa&&t.qa.length?`<label>Clarifications given</label><pre>${esc(t.qa.map(x=>'Q: '+x.q+'\nA: '+x.a).join('\n\n'))}</pre>`:''}
     ${t.summary?`<label>Agent summary</label><pre>${esc(t.summary)}</pre>`:''}
     ${log?`<label>Log</label><pre>${esc(log)}</pre>`:''}
     <div class="row"><button type="button" id="del">Delete</button><button type="button" id="opn">Open folder</button><span class="sp"></span>
@@ -105,6 +131,10 @@ async function taskDialog(id){
   const patch=async extra=>{await api('/api/tasks/'+id,'PATCH',{title:$('#f-title').value,description:$('#f-desc').value,
     deps:$('#f-deps').value.split(',').map(s=>s.trim()).filter(Boolean),inputs:lines($('#f-in').value),outputs:lines($('#f-out').value),...extra});close()};
   $('#opn').onclick=()=>openFolder(id);
+  if($('#send')){
+    $('#send').onclick=async()=>{try{await api(`/api/tasks/${id}/answer`,'POST',{answer:$('#f-ans').value});close()}catch(e){alert(e.message)}};
+    $('#draft').onclick=async()=>{await api(`/api/tasks/${id}/draft`,'POST',{});close()};
+  }
   $('#save').onclick=()=>patch({});$('#cancel').onclick=close;
   $('#del').onclick=async()=>{if(confirm('Delete '+id+'?')){await api('/api/tasks/'+id,'DELETE');close()}};
   if($('#app')){$('#app').onclick=()=>patch({status:'done'});$('#rej').onclick=()=>patch({status:'ready'})}
@@ -124,6 +154,29 @@ async function openFolder(task){
   catch(e){$('#msg').innerHTML=`<span class="err">${esc(e.message)}</span>`}
 }
 $('#openBtn').onclick=()=>openFolder();
+let advKey='';
+async function pollAdv(){
+  let r; try{r=await api('/api/advisor')}catch(e){return}
+  const key=r.messages.length+'|'+r.busy+'|'+r.error; if(key===advKey) return; advKey=key;
+  const chat=$('#chat');
+  chat.innerHTML=r.messages.map((m,i)=>`<div class="msg ${m.role}">${esc(m.text)}${(m.actions||[]).map((a,j)=>
+    `<button class="act" data-m="${i}" data-a="${j}" ${applied.has(m.time+'-'+j)?'disabled':''}>${esc(a.label)}</button>`).join('')}</div>`).join('')
+    +(r.busy?'<div class="msg advisor">thinking…</div>':'')+(r.error?`<div class="msg advisor err">${esc(r.error)}</div>`:'');
+  chat.querySelectorAll('.act').forEach(b=>b.onclick=async()=>{
+    const m=r.messages[b.dataset.m], a=m.actions[b.dataset.a];
+    try{await api('/api/advisor/apply','POST',{action:a});applied.add(m.time+'-'+b.dataset.a);b.disabled=true;refresh()}catch(e){alert(e.message)}});
+  chat.scrollTop=chat.scrollHeight;
+  $('#advSend').disabled=r.busy;
+}
+const applied=new Set();
+async function sendAdv(text){
+  text=text.trim(); if(!text) return;
+  try{await api('/api/advisor','POST',{text});$('#advtxt').value='';advKey='';pollAdv()}catch(e){alert(e.message)}
+}
+$('#advBtn').onclick=()=>$('#adv').classList.toggle('on');
+$('#advSend').onclick=()=>sendAdv($('#advtxt').value);
+$('#advtxt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendAdv(e.target.value)}};
+$('#briefBtn').onclick=()=>sendAdv('Give me a short status briefing: what is done, running, blocked or at risk, and what I should do next.');
 let off=0;
 async function pollOut(){
   try{
@@ -141,5 +194,5 @@ async function pollOut(){
   }catch(e){}
 }
 $('#clr').onclick=()=>{$('#out').textContent=''};
-refresh();setInterval(refresh,2000);pollOut();setInterval(pollOut,1000);
+refresh();setInterval(refresh,2000);pollOut();setInterval(pollOut,1000);pollAdv();setInterval(pollAdv,1500);
 </script></body></html>

@@ -98,6 +98,12 @@ def describe(ev: dict) -> list[str]:
     return out
 
 
+def structured(res: dict) -> dict:
+    """The JSON object from a --json-schema run."""
+    data = res.get("structured_output")
+    return data if data is not None else json.loads(res["result"])
+
+
 def plan(board: Board, goal: str, auto_ready=False) -> list[dict]:
     existing = "\n".join(f"{t['id']} [{t['status']}] {t['title']}" for t in board.list()) or "(none)"
     prompt = f"""You are the planner for a multi-agent workflow. Break the goal into small,
@@ -120,9 +126,7 @@ Use deps to express ordering. Do not duplicate existing tasks.
     if res.get("is_error"):
         board.event("plan", f"FAILED: {res.get('result', '')[:200]}")
         raise RuntimeError(res.get("result", "planner failed"))
-    data = res.get("structured_output")
-    if data is None:
-        data = json.loads(res["result"])
+    data = structured(res)
     ids, created = {}, []
     for item in data["tasks"]:
         t = board.create(item["title"], item["description"], inputs=item.get("inputs"),
@@ -143,6 +147,7 @@ class Runner:
         self.use_worktrees = has_commits(board.root)
         self.concurrency = concurrency if self.use_worktrees else 1
         self.enabled = False
+        self.on_blocked = None  # called with a task id when a worker asks a question
         self.active: set[str] = set()
         self._stop = threading.Event()
         self.stopping = threading.Event()
@@ -188,14 +193,18 @@ class Runner:
             parts.append(f"# Upstream {dep}: {d['title']}\nSummary: {d['summary']}\nArtifacts: {', '.join(files) or 'none'}")
         if task["outputs"]:
             parts.append("# Required outputs\n" + "\n".join(f"- {o}" for o in task["outputs"]))
+        if task.get("qa"):
+            parts.append("# Clarifications from the human\n" + "\n".join(f"Q: {x['q']}\nA: {x['a']}" for x in task["qa"]))
         if task.get("attempts", 0) > 1:
             parts.append(f"""# Resuming
-A previous attempt at this task was interrupted or sent back for rework. Partial work may already exist in {cwd}
+A previous attempt at this task was interrupted, sent back for rework, or paused to ask a question. Partial work may already exist in {cwd}
 (check `git status` and `git diff`) and in {art}. Review it and continue from there rather than starting over.""")
         parts.append(f"""# Rules
 - Put any notes, reports or data that other agents may need in {art} (shared across agents).
 - Make code changes in the current directory.
-- Finish with a short summary (under 150 words) of what you did and where the outputs are.""")
+- If you cannot proceed without a decision or fact only the human can give, stop and make your final message
+  exactly `QUESTION: <one specific question>`. Do not guess on anything important; do not ask trivial questions.
+- Otherwise finish with a short summary (under 150 words) of what you did and where the outputs are.""")
         return "\n\n".join(parts)
 
     def _work(self, tid: str):
@@ -234,7 +243,13 @@ A previous attempt at this task was interrupted or sent back for rework. Partial
                 return
             summary = res.get("result", "")
             log.write(f"\n== finished ({res.get('subtype', '')}) ==\n{summary}\n")
-            if res.get("is_error"):
+            if not res.get("is_error") and summary.lstrip().startswith("QUESTION:"):
+                question = summary.lstrip()[len("QUESTION:"):].strip()
+                board.update(tid, status="blocked", question=question, draft="")
+                board.event(tid, f"BLOCKED: {question[:200]}")
+                if self.on_blocked:
+                    self.on_blocked(tid)
+            elif res.get("is_error"):
                 board.update(tid, status="failed", error=summary[:500])
                 board.event(tid, f"FAILED: {summary[:200]}")
             else:

@@ -7,13 +7,14 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .advisor import Advisor
 from .runner import Runner, plan
 from .store import STATUSES, Board
 
 STATIC = Path(__file__).parent / "static"
 
 
-def make_handler(board: Board, runner: Runner):
+def make_handler(board: Board, runner: Runner, advisor: Advisor):
     planning = {"busy": False, "error": ""}
 
     def run_plan(goal):
@@ -57,7 +58,10 @@ def make_handler(board: Board, runner: Runner):
                     self._send(200, {"scope": board.scope(), "tasks": board.list(), "statuses": STATUSES,
                                      "runner": {"enabled": runner.enabled, "active": sorted(runner.active),
                                                 "concurrency": runner.concurrency, "worktrees": runner.use_worktrees},
-                                     "planning": planning})
+                                     "planning": planning, "attention": advisor.attention(),
+                                     "drafting": sorted(advisor.drafting)})
+                elif p == "/api/advisor":
+                    self._send(200, {"messages": board.messages(), "busy": advisor.busy, "error": advisor.error})
                 elif p == "/api/events":
                     q = dict(kv.split("=", 1) for kv in self.path.partition("?")[2].split("&") if "=" in kv)
                     lines, nxt = board.events_since(int(q.get("after", 0)))
@@ -90,6 +94,22 @@ def make_handler(board: Board, runner: Runner):
                         return self._send(500, {"error": "no xdg-open found", "path": str(target)})
                     subprocess.Popen([opener, str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     self._send(200, {"path": str(target)})
+                elif p == "/api/advisor":
+                    if advisor.busy:
+                        return self._send(409, {"error": "advisor is still answering"})
+                    advisor.busy = True  # set before the thread starts so a second request cannot slip in
+                    threading.Thread(target=advisor.ask, args=(b["text"],), daemon=True).start()
+                    self._send(202, {})
+                elif p == "/api/advisor/apply":
+                    self._send(200, advisor.apply(b["action"]))
+                elif p.startswith("/api/tasks/") and p.endswith("/answer"):
+                    self._send(200, advisor.answer(p.split("/")[3], b["answer"]))
+                elif p.startswith("/api/tasks/") and p.endswith("/draft"):
+                    tid = p.split("/")[3]
+                    board.get(tid)
+                    if tid not in advisor.drafting:
+                        threading.Thread(target=advisor.draft_answer, args=(tid,), daemon=True).start()
+                    self._send(202, {})
                 elif p == "/api/runner":
                     runner.enabled = bool(b["enabled"])
                     self._send(200, {})
@@ -109,8 +129,8 @@ def make_handler(board: Board, runner: Runner):
     return Handler
 
 
-def serve(board: Board, runner: Runner, port: int):
-    handler = make_handler(board, runner)
+def serve(board: Board, runner: Runner, advisor: Advisor, port: int):
+    handler = make_handler(board, runner, advisor)
     for p in range(port, port + 20):  # another project's board may already hold the port
         try:
             srv = ThreadingHTTPServer(("127.0.0.1", p), handler)

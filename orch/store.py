@@ -5,7 +5,7 @@ import threading
 import time
 from pathlib import Path
 
-STATUSES = ["backlog", "ready", "running", "review", "done", "failed"]
+STATUSES = ["backlog", "ready", "running", "blocked", "review", "done", "failed"]
 _lock = threading.RLock()
 
 
@@ -18,6 +18,7 @@ class Board:
         self.logs = self.dir / "logs"
         self.scope_file = self.dir / "scope.md"
         self.events_file = self.dir / "events.log"
+        self.advisor_file = self.dir / "advisor.jsonl"
 
     def init(self):
         for d in (self.tasks_dir, self.artifacts, self.logs):
@@ -62,6 +63,7 @@ class Board:
                 "id": f"T-{n:03d}", "title": title, "description": description,
                 "status": status, "deps": deps or [], "inputs": inputs or [],
                 "outputs": outputs or [], "summary": "", "error": "", "branch": "", "attempts": 0,
+                "question": "", "draft": "", "qa": [],
                 "created": now, "updated": now,
             }
             self._write(self._path(task["id"]), json.dumps(task, indent=2))
@@ -72,7 +74,7 @@ class Board:
             task = self.get(tid)
             if "status" in fields and fields["status"] not in STATUSES:
                 raise ValueError(f"bad status {fields['status']}")
-            allowed = (set(task) | {"attempts"}) - {"id", "created"}
+            allowed = (set(task) | {"attempts", "question", "draft", "qa"}) - {"id", "created"}
             task.update({k: v for k, v in fields.items() if k in allowed})
             task["updated"] = time.time()
             self._write(self._path(tid), json.dumps(task, indent=2))
@@ -114,3 +116,16 @@ class Board:
         self.get(tid)  # rejects unknown or malformed ids
         wt = self.dir / "worktrees" / tid
         return wt if wt.is_dir() else self.root
+
+    # advisor chat history
+    def add_message(self, role: str, text: str, actions=None) -> dict:
+        msg = {"role": role, "text": text, "actions": actions or [], "time": time.time()}
+        with _lock, self.advisor_file.open("a") as f:
+            f.write(json.dumps(msg) + "\n")
+        return msg
+
+    def messages(self, limit: int = 60) -> list[dict]:
+        if not self.advisor_file.exists():
+            return []
+        lines = self.advisor_file.read_text().splitlines()[-limit:]
+        return [json.loads(l) for l in lines]

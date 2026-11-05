@@ -25,7 +25,8 @@ Then, in the board:
 5. Finished tasks land in **review**. Open a card, read the summary and log, then **Approve** (-> done)
    or **Reject** (-> ready, the agent tries again with a note that earlier work may exist).
 
-Workers are paused unless you pass `--run` or click **Start workers**.
+Workers are paused unless you pass `--run` or click **Start workers**. The **Advisor** button opens a chat panel
+(see below), and the strip under the header lists what currently needs your attention.
 
 ## Statuses
 
@@ -34,6 +35,7 @@ Workers are paused unless you pass `--run` or click **Start workers**.
 | `backlog` | Proposed (usually by the planner). Not run until a human moves it to ready. |
 | `ready`   | Approved. Runs as soon as every task in `deps` is `done` and a slot is free. |
 | `running` | An agent is working on it.                                                 |
+| `blocked` | The agent stopped to ask a question (`question`). Answer it and the task returns to `ready`. |
 | `review`  | Agent finished; waiting for human approval. Does **not** unblock dependents. |
 | `done`    | Approved. Unblocks dependents. (`--auto-approve` skips `review`.)           |
 | `failed`  | The agent errored. `error` has the reason. Drag back to `ready` to retry.   |
@@ -57,6 +59,9 @@ Tasks are JSON files at `.board/tasks/T-nnn.json` in the target project:
   "error": "",
   "branch": "",
   "attempts": 0,
+  "question": "",
+  "draft": "",
+  "qa": [],
   "created": 1767000000.0,
   "updated": 1767000000.0
 }
@@ -71,6 +76,7 @@ Tasks are JSON files at `.board/tasks/T-nnn.json` in the target project:
 | `outputs`            | What the task must produce. Included in the prompt as required outputs.                        |
 | `summary`            | Set by the system from the agent's final message.                                              |
 | `error`, `branch`, `attempts` | Set by the system (failure reason, `task/T-nnn` branch, number of runs).              |
+| `question`, `draft`, `qa` | Worker question while `blocked`, the advisor's suggested answer, and the answered Q&A pairs. Answers are passed to the agent as clarifications on its next run. |
 
 Good tasks are small (one focused session), have clear acceptance criteria, and name their inputs and outputs
 so later tasks can build on them.
@@ -85,6 +91,7 @@ Everything lives under `.board/` in the project:
       artifacts/T-nnn/     files a task produces for others (notes, specs, data)
       logs/T-nnn.log       condensed per-task agent log (appended across attempts)
       events.log           global activity feed shown in the Output pane
+      advisor.jsonl        advisor chat history
       worktrees/T-nnn/     per-task git worktrees (git-ignored)
 
 A worker's prompt contains: the scope, its task, its inputs/outputs, and for each dependency the summary plus
@@ -95,6 +102,21 @@ If the project is a git repo with at least one commit, each task runs in its own
 `task/T-nnn` (so parallel tasks do not collide) and the concurrency limit (`-j`, default 2) applies.
 Otherwise tasks share the project folder and run one at a time. Approving a task does **not** merge its
 branch; review and merge it yourself (or open a PR with `gh pr create`).
+
+## Advisor and worker questions
+
+**Worker questions.** Workers are told to stop and end with `QUESTION: <question>` only when they need a decision
+or fact only a human can give. The task moves to `blocked`, and the advisor drafts an answer from the scope,
+the other tasks and the project files. Open the card, edit the draft (or write your own), and press
+**Send answer**; the task goes back to `ready` and the agent re-runs with your answer as a clarification.
+
+**Advisor chat.** The advisor knows the scope, every task, and recent activity, and can read project files. Ask it
+about status ("Brief me"), risks, or what to do next. It is read-only: when it suggests a change (add a task,
+change a status, append to the scope, answer a blocked task) the suggestion shows up as a button, and nothing
+changes until you click it. Task summaries and logs are written by other agents, so the advisor treats them as data.
+
+**Attention strip.** Computed without a model call: blocked questions, tasks awaiting review, failures, ready
+tasks stuck behind unfinished upstream work, paused workers, and a backlog that needs approval.
 
 ## CLI
 
@@ -121,6 +143,11 @@ The server listens on `127.0.0.1` only. Bodies and responses are JSON.
 | `POST /api/scope`               | `{scope}`                                                 | replace `scope.md`              |
 | `POST /api/plan`                | `{goal}`                                                  | run the planner (async, 202)    |
 | `POST /api/runner`              | `{enabled: bool}`                                         | start/pause workers             |
+| `GET /api/advisor`              | –                                                         | `{messages, busy, error}`       |
+| `POST /api/advisor`             | `{text}`                                                  | ask the advisor (async, 202)    |
+| `POST /api/advisor/apply`       | `{action}` from a message's `actions`                     | apply a proposed change         |
+| `POST /api/tasks/T-nnn/answer`  | `{answer}`                                                | answer a blocked task -> ready  |
+| `POST /api/tasks/T-nnn/draft`   | –                                                         | ask the advisor to draft an answer (async) |
 | `POST /api/open`                | `{task?}`                                                 | open project or task folder with `xdg-open` |
 
 Prefer the API or CLI over editing `tasks/*.json` by hand while the server runs; the server rewrites those files
@@ -148,7 +175,7 @@ worktrees appear in the Source Control view.
 
 - Workers run headless with tools `Read Edit Write Glob Grep Bash` and `--permission-mode acceptEdits`.
   `Bash` is broad; tighten `WORKER_TOOLS` in `orch/runner.py` if you need to.
-- The planner is read-only (`Read Glob Grep`, plan permission mode).
+- The planner and advisor are read-only (`Read Glob Grep`, plan permission mode).
 - The server binds to localhost and has no authentication; do not expose the port.
 - Nothing is pushed or merged automatically.
 
@@ -156,6 +183,7 @@ worktrees appear in the Source Control view.
 
     orch/store.py      file-backed task store and event feed
     orch/runner.py     planner, worker loop, claude subprocess handling
+    orch/advisor.py    advisor chat, worker-question drafts, attention nudges
     orch/server.py     HTTP API and static page server
     orch/cli.py        command line entry point
     orch/static/       single-page kanban UI

@@ -1,6 +1,8 @@
 import argparse
+import threading
 from pathlib import Path
 
+from .advisor import Advisor
 from .runner import Runner, plan
 from .server import serve
 from .store import Board
@@ -38,7 +40,9 @@ def main():
     elif args.cmd == "serve":
         runner = Runner(board, args.concurrency, args.auto_approve)
         runner.enabled = args.run
+        advisor = Advisor(board, runner)
+        runner.on_blocked = lambda tid: threading.Thread(target=advisor.draft_answer, args=(tid,), daemon=True).start()
         runner.start()
-        serve(board, runner, args.port)
+        serve(board, runner, advisor, args.port)
     elif args.cmd == "init":
         print(f"initialised {board.dir}")
