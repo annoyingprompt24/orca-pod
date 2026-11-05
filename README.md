@@ -1,22 +1,161 @@
 # orch
 
-Tiny multi-agent kanban for Claude Code. Zero dependencies (Python 3.10+, `claude` CLI on PATH).
+A small multi-agent kanban for [Claude Code](https://claude.com/claude-code). One planner agent breaks a goal
+into tasks; worker agents (`claude -p` subprocesses) execute them in parallel. A local web board shows
+progress and is where a human approves work. Pure Python standard library, no dependencies.
 
-All agents share state through `.board/` in the target project:
+Requirements: Python 3.10+, the `claude` CLI on `PATH` and logged in, `git` (optional, enables parallel work).
 
-- `scope.md` – shared brief, injected into every agent
-- `tasks/T-nnn.json` – tasks (status, deps, inputs, outputs, summary)
-- `artifacts/T-nnn/` – each task's outputs; downstream tasks are told where they are
-- `logs/T-nnn.log` – condensed live agent log
+## Quick start
 
-## Use
+    cd /path/to/orch
+    python -m orch -C /path/to/your/project serve --run      # board at http://127.0.0.1:8765
 
-    python -m orch -C /path/to/project serve --run      # board at http://127.0.0.1:8765
-    python -m orch -C /path/to/project plan "goal"      # or plan from the CLI
+Optional wrapper so `orch` works from anywhere (`~/.local/bin/orch`):
 
-Flow: Plan → cards land in **backlog** → drag to **ready** (your approval) → workers run them
-once deps are **done** → result lands in **review** → Approve → **done** (unblocks dependents).
+    #!/bin/sh
+    PYTHONPATH="/path/to/orch${PYTHONPATH:+:$PYTHONPATH}" exec python -m orch "$@"
 
-If the project is a git repo with commits, each task runs in its own worktree/branch
-(`task/T-nnn`, under `.board/worktrees/`); otherwise concurrency is forced to 1.
-Workers get `Read Edit Write Glob Grep Bash` headless; edit `WORKER_TOOLS` in `orch/runner.py` to tighten.
+Then, in the board:
+
+1. **Scope** – write the shared brief (goals, constraints, conventions). Every agent receives it.
+2. **Plan with agent** – enter a goal; the planner adds tasks to **backlog**.
+3. Review the cards, edit as needed, drag the ones you approve to **ready**.
+4. Workers run ready tasks whose dependencies are done. Watch the **Output** pane under the board.
+5. Finished tasks land in **review**. Open a card, read the summary and log, then **Approve** (-> done)
+   or **Reject** (-> ready, the agent tries again with a note that earlier work may exist).
+
+Workers are paused unless you pass `--run` or click **Start workers**.
+
+## Statuses
+
+| Status    | Meaning                                                                    |
+|-----------|----------------------------------------------------------------------------|
+| `backlog` | Proposed (usually by the planner). Not run until a human moves it to ready. |
+| `ready`   | Approved. Runs as soon as every task in `deps` is `done` and a slot is free. |
+| `running` | An agent is working on it.                                                 |
+| `review`  | Agent finished; waiting for human approval. Does **not** unblock dependents. |
+| `done`    | Approved. Unblocks dependents. (`--auto-approve` skips `review`.)           |
+| `failed`  | The agent errored. `error` has the reason. Drag back to `ready` to retry.   |
+
+Any status can be changed by dragging a card or via the API.
+
+## Task format
+
+Tasks are JSON files at `.board/tasks/T-nnn.json` in the target project:
+
+```json
+{
+  "id": "T-002",
+  "title": "Implement login endpoint",
+  "description": "What to do and the acceptance criteria.",
+  "status": "backlog",
+  "deps": ["T-001"],
+  "inputs": ["docs/auth-spec.md", "Use bcrypt for hashing"],
+  "outputs": ["src/auth.py", "notes on the token format"],
+  "summary": "",
+  "error": "",
+  "branch": "",
+  "attempts": 0,
+  "created": 1767000000.0,
+  "updated": 1767000000.0
+}
+```
+
+| Field                | Notes                                                                                          |
+|----------------------|------------------------------------------------------------------------------------------------|
+| `id`                 | `T-` plus digits. Assigned by the store; never edit.                                           |
+| `title`, `description` | Write the description as a self-contained brief: the agent sees only the scope, this task and its upstream tasks. |
+| `deps`               | Task ids that must be `done` first. Their `summary` and artifact paths are given to the agent. |
+| `inputs`             | Free text: files to read, facts, decisions. Included verbatim in the prompt.                   |
+| `outputs`            | What the task must produce. Included in the prompt as required outputs.                        |
+| `summary`            | Set by the system from the agent's final message.                                              |
+| `error`, `branch`, `attempts` | Set by the system (failure reason, `task/T-nnn` branch, number of runs).              |
+
+Good tasks are small (one focused session), have clear acceptance criteria, and name their inputs and outputs
+so later tasks can build on them.
+
+## How agents share context
+
+Everything lives under `.board/` in the project:
+
+    .board/
+      scope.md             shared brief, injected into every agent's prompt
+      tasks/T-nnn.json     task records (above)
+      artifacts/T-nnn/     files a task produces for others (notes, specs, data)
+      logs/T-nnn.log       condensed per-task agent log (appended across attempts)
+      events.log           global activity feed shown in the Output pane
+      worktrees/T-nnn/     per-task git worktrees (git-ignored)
+
+A worker's prompt contains: the scope, its task, its inputs/outputs, and for each dependency the summary plus
+a list of that task's artifact files. Workers are told to write anything other agents may need into
+`.board/artifacts/<its id>/`, make code changes in their working directory, and finish with a short summary.
+
+If the project is a git repo with at least one commit, each task runs in its own worktree on branch
+`task/T-nnn` (so parallel tasks do not collide) and the concurrency limit (`-j`, default 2) applies.
+Otherwise tasks share the project folder and run one at a time. Approving a task does **not** merge its
+branch; review and merge it yourself (or open a PR with `gh pr create`).
+
+## CLI
+
+    orch -C <project> init                          create .board/
+    orch -C <project> plan "goal" [--ready]         planner fills the backlog (--ready skips approval)
+    orch -C <project> add "title" -d "description"  add a task by hand (lands in backlog)
+    orch -C <project> list                          print tasks
+    orch -C <project> serve [--port 8765] [-j 2] [--run] [--auto-approve]
+
+`-C` defaults to the current directory. If the port is taken the server uses the next free one and prints the URL.
+
+## HTTP API (for scripts and agents)
+
+The server listens on `127.0.0.1` only. Bodies and responses are JSON.
+
+| Method & path                   | Body / query                                              | Effect                          |
+|---------------------------------|-----------------------------------------------------------|---------------------------------|
+| `GET /api/state`                | –                                                         | scope, tasks, runner, planner state |
+| `POST /api/tasks`               | `{title, description?, deps?, inputs?, outputs?, status?}` | create a task                   |
+| `PATCH /api/tasks/T-nnn`        | any task fields except `id`/`created`                     | update (e.g. `{"status":"ready"}`) |
+| `DELETE /api/tasks/T-nnn`       | –                                                         | delete; removes it from others' `deps` |
+| `GET /api/tasks/T-nnn/log`      | –                                                         | `{log}`                         |
+| `GET /api/events?after=<bytes>` | –                                                         | `{lines, next}` – poll with `next` |
+| `POST /api/scope`               | `{scope}`                                                 | replace `scope.md`              |
+| `POST /api/plan`                | `{goal}`                                                  | run the planner (async, 202)    |
+| `POST /api/runner`              | `{enabled: bool}`                                         | start/pause workers             |
+| `POST /api/open`                | `{task?}`                                                 | open project or task folder with `xdg-open` |
+
+Prefer the API or CLI over editing `tasks/*.json` by hand while the server runs; the server rewrites those files
+atomically but does not coordinate with outside writers. Reading them directly is always safe.
+
+Example – add a task and approve it:
+
+    curl -X POST localhost:8765/api/tasks -d '{"title":"Add tests","description":"Cover auth.py"}'
+    curl -X PATCH localhost:8765/api/tasks/T-003 -d '{"status":"ready"}'
+
+## Restarts and shutdown
+
+State is all in files, so restarting loses nothing except the run in progress. On startup tasks left in
+`running` go back to `ready`; on the next run the agent is told partial work may exist and to continue from it.
+Ctrl-C / SIGTERM stops agents cleanly and returns their tasks to `ready`. A planner run interrupted mid-way
+writes nothing; plan again.
+
+## Using it from VS Code
+
+Run `orch -C <project> serve --run` (or a VS Code task with `${workspaceFolder}`), then open
+*Simple Browser: Show* with the printed URL to keep the board beside your code. Task branches and
+worktrees appear in the Source Control view.
+
+## Safety notes
+
+- Workers run headless with tools `Read Edit Write Glob Grep Bash` and `--permission-mode acceptEdits`.
+  `Bash` is broad; tighten `WORKER_TOOLS` in `orch/runner.py` if you need to.
+- The planner is read-only (`Read Glob Grep`, plan permission mode).
+- The server binds to localhost and has no authentication; do not expose the port.
+- Nothing is pushed or merged automatically.
+
+## Layout of this repo
+
+    orch/store.py      file-backed task store and event feed
+    orch/runner.py     planner, worker loop, claude subprocess handling
+    orch/server.py     HTTP API and static page server
+    orch/cli.py        command line entry point
+    orch/static/       single-page kanban UI
