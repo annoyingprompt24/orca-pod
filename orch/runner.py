@@ -144,6 +144,7 @@ class Runner:
     def __init__(self, board: Board, concurrency=2, auto_approve=False):
         self.board = board
         self.auto_approve = auto_approve
+        self.requested = concurrency
         self.use_worktrees = has_commits(board.root)
         self.concurrency = concurrency if self.use_worktrees else 1
         self.enabled = False
@@ -158,6 +159,52 @@ class Runner:
 
     def start(self):
         threading.Thread(target=self._loop, daemon=True).start()
+
+    def git_preview(self) -> dict:
+        """What an initial commit would include (honours .gitignore when a repo already exists)."""
+        root = self.board.root
+        if has_commits(root):
+            return {"commits": True, "files": [], "total": 0}
+        if _git(root, "rev-parse", "--is-inside-work-tree").returncode == 0:
+            names = _git(root, "ls-files", "--others", "--exclude-standard", "--cached").stdout.split("\n")
+        else:  # no repo yet; list files, minus the usual junk (a .gitignore will apply once it is initialised)
+            skip = {".git", ".board", "node_modules", "__pycache__", ".venv"}
+            names = [str(p.relative_to(root)) for p in sorted(root.rglob("*"))
+                     if p.is_file() and not skip & set(p.relative_to(root).parts)]
+        files = [f for f in names if f and not f.startswith(".board/")]
+        return {"commits": False, "files": files[:200], "total": len(files)}
+
+    def init_git(self) -> None:
+        """git init (if needed) and make an initial commit, then switch to per-task worktrees."""
+        root = self.board.root
+        if not has_commits(root):
+            if self.active:  # agents edit the shared tree until this commit exists; do not snapshot half-done work
+                raise ValueError("wait for running tasks to finish before the initial commit")
+            if _git(root, "rev-parse", "--is-inside-work-tree").returncode:
+                r = _git(root, "init", "-q")
+                if r.returncode:
+                    raise RuntimeError(r.stderr.strip())
+            # keep the board's own files out of project history without touching the user's .gitignore
+            exclude = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").stdout.strip())
+            exclude.parent.mkdir(parents=True, exist_ok=True)
+            if ".board/" not in (exclude.read_text() if exclude.exists() else ""):
+                with exclude.open("a") as f:
+                    f.write("\n# orch\n.board/\n")
+            for cmd in (["add", "-A"], ["commit", "-q", "--allow-empty", "-m", "Initial commit"]):
+                r = _git(root, *cmd)
+                if r.returncode:
+                    raise RuntimeError((r.stderr or r.stdout).strip())
+            self.board.event("orch", "made initial commit; tasks can now run in parallel worktrees")
+        self.enable_worktrees()
+
+    def enable_worktrees(self):
+        """Once the project has a commit, new tasks run in worktrees at the requested concurrency."""
+        if self.use_worktrees or not has_commits(self.board.root):
+            return
+        self.use_worktrees = True
+        self.concurrency = self.requested
+        old, self._pool = self._pool, ThreadPoolExecutor(max_workers=self.concurrency)
+        old.shutdown(wait=False)  # tasks already running finish in the old pool
 
     def shutdown(self):
         """Stop scheduling, terminate running agents and put their tasks back to ready."""

@@ -160,6 +160,8 @@ depends on a human preference or fact you cannot determine, say so and state the
                  any(d in {x["id"] for x in by["failed"] + by["blocked"] + by["backlog"]} for d in t["deps"])]
         if stuck:
             out.append({"level": "warn", "text": f"ready but waiting on unfinished upstream work: {ids(stuck)}"})
+        if self.runner and not self.runner.use_worktrees:
+            out.append({"level": "info", "text": "no git commit yet: agents run one at a time (use Make initial commit)"})
         if self.runner and by["ready"] and not self.runner.enabled:
             out.append({"level": "warn", "text": f"{len(by['ready'])} ready but workers are paused"})
         if by["backlog"] and not (by["ready"] or by["running"] or by["blocked"]):

@@ -48,6 +48,8 @@ def make_handler(board: Board, runner: Runner, advisor: Advisor):
                 self._send(404, {"error": f"not found: {e}"})
             except (ValueError, TypeError) as e:
                 self._send(400, {"error": str(e)})
+            except RuntimeError as e:
+                self._send(500, {"error": str(e)})
 
         def do_GET(self):
             def go():
@@ -62,6 +64,8 @@ def make_handler(board: Board, runner: Runner, advisor: Advisor):
                                      "drafting": sorted(advisor.drafting)})
                 elif p == "/api/advisor":
                     self._send(200, {"messages": board.messages(), "busy": advisor.busy, "error": advisor.error})
+                elif p == "/api/git":
+                    self._send(200, runner.git_preview())
                 elif p == "/api/events":
                     q = dict(kv.split("=", 1) for kv in self.path.partition("?")[2].split("&") if "=" in kv)
                     lines, nxt = board.events_since(int(q.get("after", 0)))
@@ -110,6 +114,9 @@ def make_handler(board: Board, runner: Runner, advisor: Advisor):
                     if tid not in advisor.drafting:
                         threading.Thread(target=advisor.draft_answer, args=(tid,), daemon=True).start()
                     self._send(202, {})
+                elif p == "/api/git/init":
+                    runner.init_git()
+                    self._send(200, {"worktrees": runner.use_worktrees})
                 elif p == "/api/runner":
                     runner.enabled = bool(b["enabled"])
                     self._send(200, {})

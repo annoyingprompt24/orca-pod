@@ -100,7 +100,11 @@ a list of that task's artifact files. Workers are told to write anything other a
 
 If the project is a git repo with at least one commit, each task runs in its own worktree on branch
 `task/T-nnn` (so parallel tasks do not collide) and the concurrency limit (`-j`, default 2) applies.
-Otherwise tasks share the project folder and run one at a time. Approving a task does **not** merge its
+Otherwise tasks share the project folder and run one at a time; the header then shows a **Make initial commit**
+button. It lists the files first (and warns about likely secrets such as `.env` or keys), then runs `git init`
+if needed, `git add -A` and `git commit`. The board's own `.board/` folder is excluded through
+`.git/info/exclude`, so your `.gitignore` is not modified. Parallelism switches on immediately, no restart.
+The button refuses while an agent is running, since agents edit the shared folder until a commit exists. Approving a task does **not** merge its
 branch; review and merge it yourself (or open a PR with `gh pr create`).
 
 ## Advisor and worker questions
@@ -148,6 +152,8 @@ The server listens on `127.0.0.1` only. Bodies and responses are JSON.
 | `POST /api/advisor/apply`       | `{action}` from a message's `actions`                     | apply a proposed change         |
 | `POST /api/tasks/T-nnn/answer`  | `{answer}`                                                | answer a blocked task -> ready  |
 | `POST /api/tasks/T-nnn/draft`   | –                                                         | ask the advisor to draft an answer (async) |
+| `GET /api/git`                  | –                                                         | files an initial commit would include |
+| `POST /api/git/init`            | –                                                         | init + initial commit, enable worktrees |
 | `POST /api/open`                | `{task?}`                                                 | open project or task folder with `xdg-open` |
 
 Prefer the API or CLI over editing `tasks/*.json` by hand while the server runs; the server rewrites those files

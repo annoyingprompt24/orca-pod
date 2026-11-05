@@ -46,6 +46,7 @@ dialog input,dialog textarea{width:100%}pre{background:var(--bg);padding:8px;bor
   <button id="advBtn">Advisor</button>
   <span class="sp"></span><span id="msg"></span>
   <span id="rinfo" class="m"></span>
+  <button id="gitBtn" class="primary" hidden title="Parallel agents need a git commit to branch from">Make initial commit</button>
   <button id="openBtn" title="Open the project folder">Open folder</button>
   <button id="runBtn"></button>
 </header>
@@ -77,6 +78,7 @@ async function refresh(){
   try{S=await api('/api/state')}catch(e){$('#msg').textContent='offline';return}
   const r=S.runner;
   $('#runBtn').textContent=r.enabled?'Pause workers':'Start workers';
+  $('#gitBtn').hidden=r.worktrees;
   $('#rinfo').textContent=`${r.active.length}/${r.concurrency} running`+(r.worktrees?'':' · shared tree (no commits yet)');
   $('#attn').innerHTML=S.attention.map(a=>`<span class="chip ${a.level}">${esc(a.text)}</span>`).join('');
   $('#msg').innerHTML=S.planning.busy?'Planning…':S.planning.error?`<span class="err">${esc(S.planning.error)}</span>`:'';
@@ -154,6 +156,18 @@ async function openFolder(task){
   catch(e){$('#msg').innerHTML=`<span class="err">${esc(e.message)}</span>`}
 }
 $('#openBtn').onclick=()=>openFolder();
+$('#gitBtn').onclick=async()=>{
+  try{
+    const g=await api('/api/git');
+    if(g.commits){await api('/api/git/init','POST',{});return refresh()}
+    const shown=g.files.slice(0,12).join('\n')+(g.total>12?`\n… and ${g.total-12} more`:'');
+    const risky=g.files.filter(f=>/(^|\/)(\.env.*|.*\.(pem|key|p12|pfx)|id_(rsa|ed25519).*|credentials.*|.*secret.*)$/i.test(f));
+    const warn=risky.length?`\n⚠ Possible secrets will be committed: ${risky.slice(0,5).join(', ')}\nCancel and add them to .gitignore first if they should stay out.\n`:'';
+    if(!confirm(`Make an initial commit of ${g.total} file(s) so agents can work in parallel?\n\nThis runs "git add -A" (respecting .gitignore) and commits.\n${warn}\n${shown||'(no files)'}\n\nThe .board folder is kept out of the commit.`)) return;
+    await api('/api/git/init','POST',{});
+    refresh();
+  }catch(e){alert(e.message)}
+};
 let advKey='';
 async function pollAdv(){
   let r; try{r=await api('/api/advisor')}catch(e){return}
