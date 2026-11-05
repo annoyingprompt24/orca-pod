@@ -9,6 +9,17 @@ STATUSES = ["backlog", "ready", "running", "blocked", "review", "done", "failed"
 _lock = threading.RLock()
 
 
+# fields added after v1; older task files on disk lack them
+DEFAULTS = {"attempts": 0, "question": "", "draft": "", "qa": []}
+
+
+def _load(path: Path) -> dict:
+    task = json.loads(path.read_text())
+    for k, v in DEFAULTS.items():
+        task.setdefault(k, type(v)() if isinstance(v, list) else v)
+    return task
+
+
 class Board:
     def __init__(self, root: Path):
         self.root = Path(root).resolve()
@@ -46,13 +57,13 @@ class Board:
 
     def list(self) -> list[dict]:
         with _lock:
-            return [json.loads(p.read_text()) for p in sorted(self.tasks_dir.glob("T-*.json"))]
+            return [_load(p) for p in sorted(self.tasks_dir.glob("T-*.json"))]
 
     def get(self, tid: str) -> dict:
         p = self._path(tid)
         if not p.exists():
             raise KeyError(tid)
-        return json.loads(p.read_text())
+        return _load(p)
 
     def create(self, title: str, description: str = "", deps=None, inputs=None,
                outputs=None, status: str = "backlog") -> dict:
