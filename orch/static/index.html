@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orch Board</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1c2025;--card:#fff;--line:#d9dde3;--muted:#6b7280;--accent:#2563eb;--bad:#dc2626;--ok:#16a34a}
+@media(prefers-color-scheme:dark){:root{--bg:#14161a;--fg:#e6e8eb;--card:#1e2127;--line:#323741;--muted:#9099a6;--accent:#60a5fa;--bad:#f87171;--ok:#4ade80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,sans-serif}
+header{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0 8px 0 0}.sp{flex:1}
+button,input,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button{cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+body{display:flex;flex-direction:column;height:100vh}#board{flex:1;min-height:0;overflow-y:auto;display:grid;align-content:start;grid-template-columns:repeat(6,minmax(190px,1fr));gap:10px;padding:12px 16px;overflow-x:auto}
+#term{height:220px;border-top:1px solid var(--line);display:flex;flex-direction:column;background:#0d1117;color:#c9d1d9}
+#termbar{display:flex;gap:8px;align-items:center;padding:4px 12px;font-size:12px;color:#8b949e;border-bottom:1px solid #30363d}
+#termbar button{padding:1px 8px;font-size:12px;background:transparent;color:inherit;border-color:#30363d}
+#out{flex:1;overflow:auto;margin:0;padding:8px 12px;font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;background:transparent;border-radius:0;max-height:none}
+#out .e{color:#f85149}#out .s{color:#7ee787}
+.col{background:color-mix(in srgb,var(--line) 30%,transparent);border-radius:8px;min-height:60vh;padding:8px}
+.col h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:2px 4px 8px}
+.col.over{outline:2px dashed var(--accent)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px;cursor:grab}
+.card .id{color:var(--muted);font-size:11px}.card .t{font-weight:600;margin:2px 0}
+.card .m{font-size:12px;color:var(--muted)}.card.running{border-color:var(--accent)}.card.failed{border-color:var(--bad)}
+.err{color:var(--bad)}.blocked{color:var(--muted);font-style:italic}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);width:min(720px,94vw);padding:16px}
+dialog::backdrop{background:#0008}dialog label{display:block;margin:8px 0 2px;font-size:12px;color:var(--muted)}
+dialog input,dialog textarea{width:100%}pre{background:var(--bg);padding:8px;border-radius:6px;max-height:260px;overflow:auto;white-space:pre-wrap;font-size:12px}
+.row{display:flex;gap:8px;margin-top:12px;justify-content:flex-end}#msg{font-size:12px}
+</style></head><body>
+<header>
+  <h1>Orch Board</h1>
+  <button id="scopeBtn">Scope</button>
+  <button id="planBtn" class="primary">Plan with agent</button>
+  <button id="addBtn">+ Task</button>
+  <span class="sp"></span><span id="msg"></span>
+  <span id="rinfo" class="m"></span>
+  <button id="openBtn" title="Open the project folder">Open folder</button>
+  <button id="runBtn"></button>
+</header>
+<div id="board"></div>
+
+<div id="term"><div id="termbar"><span>Output</span><span class="sp"></span>
+  <label><input type="checkbox" id="follow" checked style="width:auto"> follow</label><button id="clr">Clear</button></div>
+  <pre id="out"></pre></div>
+
+<dialog id="dlg"><form method="dialog" id="form"></form></dialog>
+
+<script>
+const $=s=>document.querySelector(s);
+let S=null, openId=null;
+const api=async(path,method='GET',body)=>{
+  const r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||r.status); return j;
+};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function refresh(){
+  try{S=await api('/api/state')}catch(e){$('#msg').textContent='offline';return}
+  const r=S.runner;
+  $('#runBtn').textContent=r.enabled?'Pause workers':'Start workers';
+  $('#rinfo').textContent=`${r.active.length}/${r.concurrency} running`+(r.worktrees?'':' · shared tree (no commits yet)');
+  $('#msg').innerHTML=S.planning.busy?'Planning…':S.planning.error?`<span class="err">${esc(S.planning.error)}</span>`:'';
+  $('#planBtn').disabled=S.planning.busy;
+  if(!$('#dlg').open) render();
+}
+function render(){
+  const done=new Set(S.tasks.filter(t=>t.status==='done').map(t=>t.id));
+  $('#board').innerHTML=S.statuses.map(st=>`<div class="col" data-st="${st}"><h2>${st} (${S.tasks.filter(t=>t.status===st).length})</h2>`+
+    S.tasks.filter(t=>t.status===st).map(t=>{
+      const wait=t.deps.filter(d=>!done.has(d));
+      return `<div class="card ${t.status}" draggable="true" data-id="${t.id}">
+        <div class="id">${t.id}${t.deps.length?' ← '+t.deps.join(', '):''}</div><div class="t">${esc(t.title)}</div>
+        ${t.status==='ready'&&wait.length?`<div class="m blocked">waiting on ${wait.join(', ')}</div>`:''}
+        ${t.error?`<div class="m err">${esc(t.error.slice(0,90))}</div>`:''}
+        ${t.branch&&t.status==='review'?`<div class="m">branch ${esc(t.branch)}</div>`:''}</div>`}).join('')+'</div>').join('');
+  document.querySelectorAll('.card').forEach(c=>{
+    c.ondragstart=e=>e.dataTransfer.setData('id',c.dataset.id);
+    c.onclick=()=>taskDialog(c.dataset.id);
+  });
+  document.querySelectorAll('.col').forEach(c=>{
+    c.ondragover=e=>{e.preventDefault();c.classList.add('over')};
+    c.ondragleave=()=>c.classList.remove('over');
+    c.ondrop=async e=>{e.preventDefault();c.classList.remove('over');
+      await api('/api/tasks/'+e.dataTransfer.getData('id'),'PATCH',{status:c.dataset.st});refresh()};
+  });
+}
+function open(html){$('#form').innerHTML=html;$('#dlg').showModal()}
+function close(){$('#dlg').close();refresh()}
+
+async function taskDialog(id){
+  const t=S.tasks.find(x=>x.id===id); openId=id;
+  const log=(await api(`/api/tasks/${id}/log`)).log;
+  open(`<h3>${t.id} · ${t.status}</h3>
+    <label>Title</label><input id="f-title" value="${esc(t.title)}">
+    <label>Description</label><textarea id="f-desc" rows="5">${esc(t.description)}</textarea>
+    <label>Depends on (comma-separated ids)</label><input id="f-deps" value="${esc(t.deps.join(', '))}">
+    <label>Inputs (one per line)</label><textarea id="f-in" rows="2">${esc(t.inputs.join('\n'))}</textarea>
+    <label>Outputs (one per line)</label><textarea id="f-out" rows="2">${esc(t.outputs.join('\n'))}</textarea>
+    ${t.summary?`<label>Agent summary</label><pre>${esc(t.summary)}</pre>`:''}
+    ${log?`<label>Log</label><pre>${esc(log)}</pre>`:''}
+    <div class="row"><button type="button" id="del">Delete</button><button type="button" id="opn">Open folder</button><span class="sp"></span>
+    ${t.status==='review'?'<button type="button" id="rej">Reject → ready</button><button type="button" id="app" class="primary">Approve → done</button>':''}
+    <button type="button" id="cancel">Close</button><button type="button" id="save" class="primary">Save</button></div>`);
+  const lines=v=>v.split('\n').map(s=>s.trim()).filter(Boolean);
+  const patch=async extra=>{await api('/api/tasks/'+id,'PATCH',{title:$('#f-title').value,description:$('#f-desc').value,
+    deps:$('#f-deps').value.split(',').map(s=>s.trim()).filter(Boolean),inputs:lines($('#f-in').value),outputs:lines($('#f-out').value),...extra});close()};
+  $('#opn').onclick=()=>openFolder(id);
+  $('#save').onclick=()=>patch({});$('#cancel').onclick=close;
+  $('#del').onclick=async()=>{if(confirm('Delete '+id+'?')){await api('/api/tasks/'+id,'DELETE');close()}};
+  if($('#app')){$('#app').onclick=()=>patch({status:'done'});$('#rej').onclick=()=>patch({status:'ready'})}
+}
+$('#addBtn').onclick=()=>{open(`<h3>New task</h3><label>Title</label><input id="n-t"><label>Description</label><textarea id="n-d" rows="5"></textarea>
+  <div class="row"><button type="button" id="cancel">Cancel</button><button type="button" id="ok" class="primary">Add to backlog</button></div>`);
+  $('#cancel').onclick=close;$('#ok').onclick=async()=>{await api('/api/tasks','POST',{title:$('#n-t').value,description:$('#n-d').value});close()}};
+$('#scopeBtn').onclick=()=>{open(`<h3>Shared scope</h3><p class="m">Every agent receives this. Describe goals, constraints, conventions.</p>
+  <textarea id="sc" rows="14">${esc(S.scope)}</textarea><div class="row"><button type="button" id="cancel">Cancel</button><button type="button" id="ok" class="primary">Save</button></div>`);
+  $('#cancel').onclick=close;$('#ok').onclick=async()=>{await api('/api/scope','POST',{scope:$('#sc').value});close()}};
+$('#planBtn').onclick=()=>{open(`<h3>Plan with agent</h3><p class="m">The planner reads the scope and adds tasks to the backlog.</p>
+  <label>Goal</label><textarea id="goal" rows="5"></textarea><div class="row"><button type="button" id="cancel">Cancel</button><button type="button" id="ok" class="primary">Plan</button></div>`);
+  $('#cancel').onclick=close;$('#ok').onclick=async()=>{const g=$('#goal').value.trim();if(g){await api('/api/plan','POST',{goal:g})}close()}};
+$('#runBtn').onclick=async()=>{await api('/api/runner','POST',{enabled:!S.runner.enabled});refresh()};
+async function openFolder(task){
+  try{const r=await api('/api/open','POST',task?{task}:{});$('#msg').textContent='opened '+r.path}
+  catch(e){$('#msg').innerHTML=`<span class="err">${esc(e.message)}</span>`}
+}
+$('#openBtn').onclick=()=>openFolder();
+let off=0;
+async function pollOut(){
+  try{
+    const r=await api('/api/events?after='+off);
+    if(r.next<off) $('#out').textContent='';
+    off=r.next;
+    if(r.lines.length){
+      const out=$('#out');
+      out.insertAdjacentHTML('beforeend',r.lines.map(l=>{
+        const c=/FAILED|ERROR/.test(l)?'e':/finished|added \d+ tasks/.test(l)?'s':'';
+        return `<span class="${c}">${esc(l)}</span>`}).join('\n')+'\n');
+      while(out.childNodes.length>2000) out.removeChild(out.firstChild);
+      if($('#follow').checked) out.scrollTop=out.scrollHeight;
+    }
+  }catch(e){}
+}
+$('#clr').onclick=()=>{$('#out').textContent=''};
+refresh();setInterval(refresh,2000);pollOut();setInterval(pollOut,1000);
+</script></body></html>

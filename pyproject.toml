@@ -1,0 +1,16 @@
+[project]
+name = "orch"
+version = "0.1.0"
+description = "Tiny multi-agent kanban orchestrator for Claude Code"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+orch = "orch.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.package-data]
+orch = ["static/*"]

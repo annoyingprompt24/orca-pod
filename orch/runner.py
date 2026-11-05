@@ -1,0 +1,249 @@
+"""Planner and worker loop. Every agent is a `claude -p` subprocess sharing the board."""
+import ctypes
+import json
+import os
+import signal
+import subprocess
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from .store import Board
+
+PLAN_SCHEMA = {
+    "type": "object",
+    "required": ["tasks"],
+    "properties": {"tasks": {"type": "array", "items": {
+        "type": "object",
+        "required": ["ref", "title", "description"],
+        "properties": {
+            "ref": {"type": "string", "description": "short local key, e.g. 'a'"},
+            "title": {"type": "string"},
+            "description": {"type": "string", "description": "what to do and the acceptance criteria"},
+            "deps": {"type": "array", "items": {"type": "string"},
+                     "description": "refs of new tasks, or existing ids like T-003"},
+            "inputs": {"type": "array", "items": {"type": "string"},
+                       "description": "files or facts the agent needs"},
+            "outputs": {"type": "array", "items": {"type": "string"},
+                        "description": "files or results the task must produce"},
+        }}}},
+}
+
+WORKER_TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "Bash"]
+PLANNER_TOOLS = ["Read", "Glob", "Grep"]
+
+
+_children: set[subprocess.Popen] = set()
+
+
+def _die_with_parent():
+    """Linux: have the kernel SIGTERM the agent if this process dies, even on kill -9."""
+    try:
+        ctypes.CDLL("libc.so.6").prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+    except OSError:
+        pass
+
+
+def kill_children():
+    for proc in list(_children):
+        proc.terminate()
+
+
+def _git(cwd: Path, *args) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+
+
+def has_commits(root: Path) -> bool:
+    return _git(root, "rev-parse", "HEAD").returncode == 0
+
+
+def run_claude(prompt: str, cwd: Path, tools: list[str], extra=None, on_event=None,
+               permission_mode="acceptEdits") -> dict:
+    """Run claude headless, streaming events to on_event. Returns the final result event."""
+    cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
+           "--permission-mode", permission_mode, "--allowedTools", *tools, *(extra or [])]
+    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            stdin=subprocess.DEVNULL, text=True,
+                            preexec_fn=_die_with_parent if os.name == "posix" else None)
+    _children.add(proc)
+    final = {}
+    for line in proc.stdout:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "result":
+            final = ev
+        elif on_event:
+            on_event(ev)
+    err = proc.stderr.read()
+    proc.wait()
+    _children.discard(proc)
+    if not final:
+        final = {"is_error": True, "result": err.strip() or f"claude exited {proc.returncode}"}
+    return final
+
+
+def describe(ev: dict) -> list[str]:
+    """Condense a stream event into readable log lines."""
+    out = []
+    if ev.get("type") == "assistant":
+        for block in ev.get("message", {}).get("content", []):
+            if block.get("type") == "text" and block["text"].strip():
+                out.append(block["text"].strip())
+            elif block.get("type") == "tool_use":
+                arg = next(iter(block.get("input", {}).values()), "")
+                out.append(f"-> {block['name']}({str(arg)[:120]})")
+    return out
+
+
+def plan(board: Board, goal: str, auto_ready=False) -> list[dict]:
+    existing = "\n".join(f"{t['id']} [{t['status']}] {t['title']}" for t in board.list()) or "(none)"
+    prompt = f"""You are the planner for a multi-agent workflow. Break the goal into small,
+independently executable tasks for coding agents. Each task should be completable in one focused
+session and list the inputs it needs and outputs it produces so later tasks can build on them.
+Use deps to express ordering. Do not duplicate existing tasks.
+
+# Shared scope
+{board.scope()}
+
+# Existing tasks
+{existing}
+
+# Goal
+{goal}"""
+    board.event("plan", f"planning: {goal[:100]}")
+    res = run_claude(prompt, board.root, PLANNER_TOOLS, permission_mode="plan",
+                     extra=["--json-schema", json.dumps(PLAN_SCHEMA)],
+                     on_event=lambda ev: [board.event("plan", l) for l in describe(ev)])
+    if res.get("is_error"):
+        board.event("plan", f"FAILED: {res.get('result', '')[:200]}")
+        raise RuntimeError(res.get("result", "planner failed"))
+    data = res.get("structured_output")
+    if data is None:
+        data = json.loads(res["result"])
+    ids, created = {}, []
+    for item in data["tasks"]:
+        t = board.create(item["title"], item["description"], inputs=item.get("inputs"),
+                         outputs=item.get("outputs"), status="ready" if auto_ready else "backlog")
+        ids[item["ref"]] = t["id"]
+        created.append((t, item.get("deps", [])))
+    out = []
+    for t, deps in created:
+        out.append(board.update(t["id"], deps=[ids.get(d, d) for d in deps]))
+    board.event("plan", f"added {len(out)} tasks: " + ", ".join(t["id"] for t in out))
+    return out
+
+
+class Runner:
+    def __init__(self, board: Board, concurrency=2, auto_approve=False):
+        self.board = board
+        self.auto_approve = auto_approve
+        self.use_worktrees = has_commits(board.root)
+        self.concurrency = concurrency if self.use_worktrees else 1
+        self.enabled = False
+        self.active: set[str] = set()
+        self._stop = threading.Event()
+        self.stopping = threading.Event()
+        self._pool = ThreadPoolExecutor(max_workers=self.concurrency)
+        for t in board.list():  # recover from a crash mid-run
+            if t["status"] == "running":
+                board.update(t["id"], status="ready")
+
+    def start(self):
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def shutdown(self):
+        """Stop scheduling, terminate running agents and put their tasks back to ready."""
+        self.stopping.set()
+        self._stop.set()
+        kill_children()
+        self._pool.shutdown(wait=True)
+
+    def _runnable(self):
+        done = {t["id"] for t in self.board.list() if t["status"] == "done"}
+        for t in self.board.list():
+            if t["status"] == "ready" and t["id"] not in self.active and set(t["deps"]) <= done:
+                yield t
+
+    def _loop(self):
+        while not self._stop.is_set():
+            if self.enabled:
+                for t in self._runnable():
+                    if self.stopping.is_set() or len(self.active) >= self.concurrency:
+                        break
+                    self.active.add(t["id"])
+                    self.board.update(t["id"], status="running", error="")
+                    self._pool.submit(self._work, t["id"])
+            time.sleep(2)
+
+    def _prompt(self, task: dict, art: Path, cwd: Path) -> str:
+        parts = [f"# Shared scope\n{self.board.scope()}", f"# Your task: {task['id']} {task['title']}\n{task['description']}"]
+        if task["inputs"]:
+            parts.append("# Inputs\n" + "\n".join(f"- {i}" for i in task["inputs"]))
+        for dep in task["deps"]:
+            d = self.board.get(dep)
+            files = [str(p) for p in self.board.artifact_dir(dep).rglob("*") if p.is_file()]
+            parts.append(f"# Upstream {dep}: {d['title']}\nSummary: {d['summary']}\nArtifacts: {', '.join(files) or 'none'}")
+        if task["outputs"]:
+            parts.append("# Required outputs\n" + "\n".join(f"- {o}" for o in task["outputs"]))
+        if task.get("attempts", 0) > 1:
+            parts.append(f"""# Resuming
+A previous attempt at this task was interrupted or sent back for rework. Partial work may already exist in {cwd}
+(check `git status` and `git diff`) and in {art}. Review it and continue from there rather than starting over.""")
+        parts.append(f"""# Rules
+- Put any notes, reports or data that other agents may need in {art} (shared across agents).
+- Make code changes in the current directory.
+- Finish with a short summary (under 150 words) of what you did and where the outputs are.""")
+        return "\n\n".join(parts)
+
+    def _work(self, tid: str):
+        board = self.board
+        task = board.get(tid)
+        attempt = task.get("attempts", 0) + 1
+        board.update(tid, attempts=attempt)
+        task["attempts"] = attempt
+        log = board.log_path(tid).open("a", buffering=1)
+        log.write(f"\n--- attempt {attempt} ---\n")
+
+        def emit(ev):
+            for line in describe(ev):
+                log.write(line + "\n")
+                board.event(tid, line)
+
+        board.event(tid, f"started: {task['title']}")
+        try:
+            cwd, extra = board.root, []
+            if self.use_worktrees:
+                wt, branch = board.dir / "worktrees" / tid, f"task/{tid}"
+                if not wt.exists():
+                    r = _git(board.root, "worktree", "add", "-B", branch, str(wt))
+                    if r.returncode:
+                        raise RuntimeError(r.stderr)
+                cwd = wt
+                board.update(tid, branch=branch)
+            art = board.artifact_dir(tid)
+            extra = ["--add-dir", str(board.artifacts)]
+            res = run_claude(self._prompt(task, art, cwd), cwd, WORKER_TOOLS, extra=extra,
+                             on_event=emit)
+            if self.stopping.is_set():
+                log.write("\n== interrupted by shutdown ==\n")
+                board.event(tid, "interrupted by shutdown; back to ready")
+                board.update(tid, status="ready")
+                return
+            summary = res.get("result", "")
+            log.write(f"\n== finished ({res.get('subtype', '')}) ==\n{summary}\n")
+            if res.get("is_error"):
+                board.update(tid, status="failed", error=summary[:500])
+                board.event(tid, f"FAILED: {summary[:200]}")
+            else:
+                board.event(tid, "finished -> " + ("done" if self.auto_approve else "review"))
+                board.update(tid, status="done" if self.auto_approve else "review", summary=summary)
+        except Exception as e:  # noqa: BLE001 - surface any failure on the card
+            log.write(f"\nERROR: {e}\n")
+            board.event(tid, f"ERROR: {e}")
+            board.update(tid, status="failed", error=str(e)[:500])
+        finally:
+            log.close()
+            self.active.discard(tid)
