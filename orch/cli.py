@@ -29,7 +29,7 @@ def main():
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("-j", "--concurrency", type=int, default=2)
     s.add_argument("--run", action="store_true", help="start with workers enabled")
-    s.add_argument("--auto-approve", action="store_true", help="move finished tasks straight to done")
+    s.add_argument("--auto-approve", action="store_true", help="turn on auto-advance: finished tasks go straight to done")
     args = ap.parse_args()
 
     board = Board(Path(args.project))
@@ -52,11 +52,14 @@ def main():
     elif args.cmd == "add":
         print(board.create(args.title, args.description)["id"])
     elif args.cmd == "serve":
-        runner = Runner(board, args.concurrency, args.auto_approve)
+        if args.auto_approve:
+            board.set_settings(auto_advance=True)  # saved in .board/settings.json; the header toggle changes it back
+        runner = Runner(board, args.concurrency)
         runner.enabled = args.run
         advisor = Advisor(board, runner)
         runner.on_blocked = lambda tid: threading.Thread(target=advisor.draft_answer, args=(tid,), daemon=True).start()
         runner.start()
+        advisor.start_monitor()
         serve(board, runner, advisor, args.port)
     elif args.cmd == "init":
         print(f"initialised {board.dir}")

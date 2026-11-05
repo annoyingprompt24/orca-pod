@@ -10,7 +10,9 @@ _lock = threading.RLock()
 
 
 # fields added after v1; older task files on disk lack them
-DEFAULTS = {"attempts": 0, "question": "", "draft": "", "qa": []}
+DEFAULTS = {"attempts": 0, "question": "", "draft": "", "qa": [], "auto_advance": None, "flag": ""}
+# board-wide settings in .board/settings.json
+SETTINGS = {"auto_advance": False, "auto_triage": True}
 
 
 def _load(path: Path) -> dict:
@@ -28,6 +30,7 @@ class Board:
         self.artifacts = self.dir / "artifacts"
         self.logs = self.dir / "logs"
         self.scope_file = self.dir / "scope.md"
+        self.settings_file = self.dir / "settings.json"
         self.events_file = self.dir / "events.log"
         self.advisor_file = self.dir / "advisor.jsonl"
 
@@ -40,6 +43,19 @@ class Board:
     # scope
     def scope(self) -> str:
         return self.scope_file.read_text() if self.scope_file.exists() else ""
+
+    def settings(self) -> dict:
+        try:
+            saved = json.loads(self.settings_file.read_text())
+        except (OSError, ValueError):
+            saved = {}
+        return {**SETTINGS, **{k: v for k, v in saved.items() if k in SETTINGS}}
+
+    def set_settings(self, **changes) -> dict:
+        with _lock:
+            merged = {**self.settings(), **{k: bool(v) for k, v in changes.items() if k in SETTINGS}}
+            self._write(self.settings_file, json.dumps(merged, indent=2))
+            return merged
 
     def set_scope(self, text: str):
         self._write(self.scope_file, text)
@@ -73,7 +89,7 @@ class Board:
             task = {
                 "id": f"T-{n:03d}", "title": title, "description": description,
                 "status": status, "deps": deps or [], "inputs": inputs or [],
-                "outputs": outputs or [], "summary": "", "error": "", "branch": "", "attempts": 0,
+                "outputs": outputs or [], "summary": "", "error": "", "branch": "", "attempts": 0, "auto_advance": None, "flag": "",
                 "question": "", "draft": "", "qa": [],
                 "created": now, "updated": now,
             }
@@ -85,7 +101,9 @@ class Board:
             task = self.get(tid)
             if "status" in fields and fields["status"] not in STATUSES:
                 raise ValueError(f"bad status {fields['status']}")
-            allowed = (set(task) | {"attempts", "question", "draft", "qa"}) - {"id", "created"}
+            if fields.get("auto_advance") not in (None, True, False):
+                raise ValueError("auto_advance must be true, false or null (follow the board default)")
+            allowed = (set(task) | set(DEFAULTS)) - {"id", "created"}
             task.update({k: v for k, v in fields.items() if k in allowed})
             task["updated"] = time.time()
             self._write(self._path(tid), json.dumps(task, indent=2))

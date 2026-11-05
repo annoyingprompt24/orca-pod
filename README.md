@@ -62,6 +62,8 @@ Tasks are JSON files at `.board/tasks/T-nnn.json` in the target project:
   "question": "",
   "draft": "",
   "qa": [],
+  "auto_advance": null,
+  "flag": "",
   "created": 1767000000.0,
   "updated": 1767000000.0
 }
@@ -76,6 +78,8 @@ Tasks are JSON files at `.board/tasks/T-nnn.json` in the target project:
 | `outputs`            | What the task must produce. Included in the prompt as required outputs.                        |
 | `summary`            | Set by the system from the agent's final message.                                              |
 | `error`, `branch`, `attempts` | Set by the system (failure reason, `task/T-nnn` branch, number of runs).              |
+| `auto_advance`       | `null` follow the board setting, `true` go straight to `done` when finished, `false` wait in `review`. |
+| `flag`               | Set by the issue monitor to the issue it already raised (e.g. `failed#2`); don't edit.         |
 | `question`, `draft`, `qa` | Worker question while `blocked`, the advisor's suggested answer, and the answered Q&A pairs. Answers are passed to the agent as clarifications on its next run. |
 
 Good tasks are small (one focused session), have clear acceptance criteria, and name their inputs and outputs
@@ -91,7 +95,8 @@ Everything lives under `.board/` in the project:
       artifacts/T-nnn/     files a task produces for others (notes, specs, data)
       logs/T-nnn.log       condensed per-task agent log (appended across attempts)
       events.log           global activity feed shown in the Output pane
-      advisor.jsonl        advisor chat history
+      advisor.jsonl        advisor chat history (including issue alerts)
+      settings.json        board settings: auto_advance, auto_triage
       worktrees/T-nnn/     per-task git worktrees (git-ignored)
 
 A worker's prompt contains: the scope, its task, its inputs/outputs, and for each dependency the summary plus
@@ -106,6 +111,35 @@ if needed, `git add -A` and `git commit`. The board's own `.board/` folder is ex
 `.git/info/exclude`, so your `.gitignore` is not modified. Parallelism switches on immediately, no restart.
 The button refuses while an agent is running, since agents edit the shared folder until a commit exists. Approving a task does **not** merge its
 branch; review and merge it yourself (or open a PR with `gh pr create`).
+
+## Auto-advance
+
+When an agent finishes, the task goes to `review` and waits for you, or, with **auto-advance**, straight to `done`
+so its dependents can start. Set it board-wide with the **Auto-advance** checkbox in the header (saved in
+`.board/settings.json`; `serve --auto-approve` turns it on at startup), or per task in the task dialog under
+*When finished* (follow the board setting / auto-advance / require approval). A task's own setting wins.
+Moving a card out of `backlog` into `ready` is always your decision.
+
+## Orbs and issue flags
+
+Small glowing orbs in the corner of a card show what is happening (legend in the Output bar):
+
+| Orb      | Meaning                                                                                              |
+|----------|------------------------------------------------------------------------------------------------------|
+| green    | running                                                                                              |
+| orange   | next up: ready, all dependencies done, and a worker slot is free (shows even while workers are paused) |
+| red      | issue: the task `failed`; or it is `running` with no output for 15 minutes (stalled); or it has been attempted 3+ times and is still not done |
+
+A task waiting on a failed dependency has no orb of its own; the failed one does, and the attention strip lists it.
+Blocked tasks (waiting for your answer) keep their amber border and are handled through the question flow below.
+
+**Red flags the advisor.** A background monitor checks every 5 seconds. For each *new* issue it records a `flag` on
+the task, posts an alert in the advisor chat, and has the advisor read the task's error and log tail, say what most
+likely went wrong, and propose fixes as buttons (retry, add a prerequisite task, clarify the scope). Each issue is
+flagged once (a second failed attempt counts as new), and the flag clears when the problem goes away. The
+Advisor button shows a red dot for alerts you have not opened. When the server starts on an existing board, issues
+that already exist are marked but not investigated, so you do not get a burst of model calls. To switch the
+automatic investigation off, set `"auto_triage": false` in `.board/settings.json` (orbs and alerts still appear).
 
 ## Advisor and worker questions
 
@@ -155,7 +189,7 @@ The server listens on `127.0.0.1` only. Bodies and responses are JSON.
 
 | Method & path                   | Body / query                                              | Effect                          |
 |---------------------------------|-----------------------------------------------------------|---------------------------------|
-| `GET /api/state`                | –                                                         | scope, tasks, runner, planner state |
+| `GET /api/state`                | –                                                         | scope, tasks, runner, planner state, `orbs` (`{id: {color, why}}`), `settings`, `attention` |
 | `POST /api/tasks`               | `{title, description?, deps?, inputs?, outputs?, status?}` | create a task                   |
 | `PATCH /api/tasks/T-nnn`        | any task fields except `id`/`created`                     | update (e.g. `{"status":"ready"}`) |
 | `DELETE /api/tasks/T-nnn`       | –                                                         | delete; removes it from others' `deps` |
@@ -164,6 +198,7 @@ The server listens on `127.0.0.1` only. Bodies and responses are JSON.
 | `POST /api/scope`               | `{scope}`                                                 | replace `scope.md`              |
 | `POST /api/plan`                | `{goal}`                                                  | run the planner (async, 202)    |
 | `POST /api/runner`              | `{enabled: bool}`                                         | start/pause workers             |
+| `POST /api/settings`            | `{auto_advance?, auto_triage?}` (booleans)                | change board settings           |
 | `GET /api/advisor`              | –                                                         | `{messages, busy, error}`       |
 | `POST /api/advisor`             | `{text}`                                                  | ask the advisor (async, 202)    |
 | `POST /api/advisor/apply`       | `{action}` from a message's `actions`                     | apply a proposed change         |

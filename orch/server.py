@@ -62,6 +62,7 @@ def make_handler(board: Board, runner: Runner, advisor: Advisor):
                                      "runner": {"enabled": runner.enabled, "active": sorted(runner.active),
                                                 "concurrency": runner.concurrency, "worktrees": runner.use_worktrees},
                                      "planning": planning, "attention": advisor.attention(),
+                                     "orbs": advisor.orbs(), "settings": board.settings(),
                                      "drafting": sorted(advisor.drafting)})
                 elif p == "/api/advisor":
                     self._send(200, {"messages": board.messages(), "busy": advisor.busy, "error": advisor.error})
@@ -117,6 +118,8 @@ def make_handler(board: Board, runner: Runner, advisor: Advisor):
                     if tid not in advisor.drafting:
                         threading.Thread(target=advisor.draft_answer, args=(tid,), daemon=True).start()
                     self._send(202, {})
+                elif p == "/api/settings":
+                    self._send(200, board.set_settings(**b))
                 elif p == "/api/archive":
                     self._send(200, archive.archive(board, b.get("repo", ""), b.get("visibility", "private")))
                 elif p == "/api/git/init":

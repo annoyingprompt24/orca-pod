@@ -141,9 +141,8 @@ Use deps to express ordering. Do not duplicate existing tasks.
 
 
 class Runner:
-    def __init__(self, board: Board, concurrency=2, auto_approve=False):
+    def __init__(self, board: Board, concurrency=2):
         self.board = board
-        self.auto_approve = auto_approve
         self.requested = concurrency
         self.use_worktrees = has_commits(board.root)
         self.concurrency = concurrency if self.use_worktrees else 1
@@ -212,6 +211,10 @@ class Runner:
         self._stop.set()
         kill_children()
         self._pool.shutdown(wait=True)
+
+    def runnable(self) -> list[dict]:
+        """Ready tasks whose dependencies are done, in the order they will be picked up."""
+        return list(self._runnable())
 
     def _runnable(self):
         done = {t["id"] for t in self.board.list() if t["status"] == "done"}
@@ -300,8 +303,12 @@ A previous attempt at this task was interrupted, sent back for rework, or paused
                 board.update(tid, status="failed", error=summary[:500])
                 board.event(tid, f"FAILED: {summary[:200]}")
             else:
-                board.event(tid, "finished -> " + ("done" if self.auto_approve else "review"))
-                board.update(tid, status="done" if self.auto_approve else "review", summary=summary)
+                auto = board.get(tid)["auto_advance"]  # re-read: the human may have changed it mid-run
+                if auto is None:
+                    auto = board.settings()["auto_advance"]
+                nxt = "done" if auto else "review"
+                board.event(tid, f"finished -> {nxt}" + (" (auto-advance)" if auto else ""))
+                board.update(tid, status=nxt, summary=summary)
         except Exception as e:  # noqa: BLE001 - surface any failure on the card
             log.write(f"\nERROR: {e}\n")
             board.event(tid, f"ERROR: {e}")
