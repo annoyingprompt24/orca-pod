@@ -2,6 +2,7 @@ import argparse
 import threading
 from pathlib import Path
 
+from . import archive
 from .advisor import Advisor
 from .runner import Runner, plan
 from .server import serve
@@ -17,6 +18,10 @@ def main():
     p.add_argument("goal")
     p.add_argument("--ready", action="store_true", help="skip the backlog approval gate")
     sub.add_parser("list", help="print tasks")
+    ar = sub.add_parser("archive", help="commit the board and push it to a GitHub repo")
+    ar.add_argument("--repo", default="", help="repo name for first-time creation (default <project>-orch-board)")
+    ar.add_argument("--public", action="store_true", help="create the repo public (default private)")
+    ar.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
     a = sub.add_parser("add", help="add a task by hand")
     a.add_argument("title")
     a.add_argument("-d", "--description", default="")
@@ -32,6 +37,15 @@ def main():
     if args.cmd == "plan":
         for t in plan(board, args.goal, args.ready):
             print(t["id"], t["status"], t["title"], t["deps"] or "")
+    elif args.cmd == "archive":
+        info = archive.preview(board)
+        target = info["remote"] or f"new {'public' if args.public else 'private'} repo {args.repo or info['default_repo']}"
+        print(f"{info['total']} file(s) to archive -> {target}")
+        for f in info["risky"]:
+            print(f"  warning: possible secret: {f}")
+        if not args.yes and input("Continue? [y/N] ").strip().lower() != "y":
+            raise SystemExit("cancelled")
+        print(archive.archive(board, args.repo, "public" if args.public else "private")["url"])
     elif args.cmd == "list":
         for t in board.list():
             print(f"{t['id']}  {t['status']:<8} {t['title']}  {t['deps'] or ''}")

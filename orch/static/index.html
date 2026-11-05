@@ -47,6 +47,7 @@ dialog input,dialog textarea{width:100%}pre{background:var(--bg);padding:8px;bor
   <span class="sp"></span><span id="msg"></span>
   <span id="rinfo" class="m"></span>
   <button id="gitBtn" class="primary" hidden title="Parallel agents need a git commit to branch from">Make initial commit</button>
+  <button id="arcBtn" title="Back up the board (tasks, scope, logs, artifacts) to a GitHub repo">Archive to GitHub</button>
   <button id="openBtn" title="Open the project folder">Open folder</button>
   <button id="runBtn"></button>
 </header>
@@ -156,6 +157,31 @@ async function openFolder(task){
   catch(e){$('#msg').innerHTML=`<span class="err">${esc(e.message)}</span>`}
 }
 $('#openBtn').onclick=()=>openFolder();
+$('#arcBtn').onclick=async()=>{
+  let g; try{g=await api('/api/archive')}catch(e){return alert(e.message)}
+  const warn=[g.risky.length?`⚠ Possible secrets: ${g.risky.slice(0,5).join(', ')}`:'',
+    g.large.length?`⛔ Over 50 MB, cannot be archived: ${g.large.slice(0,3).join(', ')}`:''].filter(Boolean).join('\n');
+  open(`<h3>Archive board to GitHub</h3>
+    <p class="m">Uploads the board only (tasks, scope, logs, artifacts, advisor chat), not your project code. Logs and agent output can contain sensitive text.</p>
+    ${g.remote?`<p>Pushes to <b>${esc(g.remote)}</b></p>`:`<label>New repo name</label><input id="ar-name" value="${esc(g.default_repo)}">
+      <label>Visibility</label><select id="ar-vis"><option value="private">Private (recommended)</option><option value="public">Public</option></select>`}
+    <p>${g.total} file(s) to commit.</p>${warn?`<pre class="err">${esc(warn)}</pre>`:''}
+    <pre>${esc(g.files.slice(0,15).join('\n'))}${g.total>15?`\n… and ${g.total-15} more`:''}</pre>
+    <div id="ar-err" class="err"></div>
+    <div class="row"><button type="button" id="cancel">Cancel</button>
+    <button type="button" id="ok" class="primary" ${g.large.length?'disabled':''}>${g.remote?'Commit & push':'Create repo & push'}</button></div>`);
+  $('#cancel').onclick=close;
+  $('#ok').onclick=async()=>{
+    $('#ok').disabled=true;$('#ok').textContent='Working…';$('#ar-err').textContent='';
+    try{
+      const r=await api('/api/archive','POST',g.remote?{}:{repo:$('#ar-name').value.trim(),visibility:$('#ar-vis').value});
+      const link=/^https:\/\//.test(r.url)?`<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a>`:esc(r.url);
+      open(`<h3>Archived ✓</h3><p>${link}</p><p class="m">On another machine: <code>git clone ${esc(r.url)} &lt;project&gt;/.board</code></p>
+        <div class="row"><button type="button" id="cancel" class="primary">Close</button></div>`);
+      $('#cancel').onclick=close;
+    }catch(e){$('#ok').disabled=false;$('#ok').textContent='Retry';$('#ar-err').textContent=e.message}
+  };
+};
 $('#gitBtn').onclick=async()=>{
   try{
     const g=await api('/api/git');

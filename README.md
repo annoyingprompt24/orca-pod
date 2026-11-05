@@ -122,12 +122,29 @@ changes until you click it. Task summaries and logs are written by other agents,
 **Attention strip.** Computed without a model call: blocked questions, tasks awaiting review, failures, ready
 tasks stuck behind unfinished upstream work, paused workers, and a backlog that needs approval.
 
+## Archiving the board to GitHub
+
+**Archive to GitHub** (header) backs up the board, not your project code, so tasks, scope, logs, artifacts and
+advisor chat are available from anywhere. `.board/` becomes its own git repo, separate from the project's history
+(which already excludes it). The first click asks for a repo name and visibility and creates the repo with
+`gh repo create` (private by default; `gh` must be logged in with the `repo` scope). Later clicks commit whatever
+changed and push. `.board/worktrees/` is never included.
+
+The dialog lists the files and warns about likely secrets (`.env`, keys, anything named `secret`/`credentials`).
+Agent logs and artifacts can contain sensitive text, so keep the repo private unless you have checked. Files over
+50 MB are refused (GitHub's hard limit is 100 MB).
+
+To use the board on another machine: `git clone <repo-url> <project>/.board`, then
+`orch -C <project> serve`. Task branches (`task/T-nnn`) belong to the project repo and are not part of the archive;
+push those with normal git if you want them in the cloud too.
+
 ## CLI
 
     orch -C <project> init                          create .board/
     orch -C <project> plan "goal" [--ready]         planner fills the backlog (--ready skips approval)
     orch -C <project> add "title" -d "description"  add a task by hand (lands in backlog)
     orch -C <project> list                          print tasks
+    orch -C <project> archive [--repo NAME] [--public] [-y]   commit the board and push it to GitHub
     orch -C <project> serve [--port 8765] [-j 2] [--run] [--auto-approve]
 
 `-C` defaults to the current directory. If the port is taken the server uses the next free one and prints the URL.
@@ -152,6 +169,8 @@ The server listens on `127.0.0.1` only. Bodies and responses are JSON.
 | `POST /api/advisor/apply`       | `{action}` from a message's `actions`                     | apply a proposed change         |
 | `POST /api/tasks/T-nnn/answer`  | `{answer}`                                                | answer a blocked task -> ready  |
 | `POST /api/tasks/T-nnn/draft`   | –                                                         | ask the advisor to draft an answer (async) |
+| `GET /api/archive`              | –                                                         | files, warnings and remote for the next archive |
+| `POST /api/archive`             | `{repo?, visibility?}` (`private`/`public`)               | commit the board and push (creates the repo on first use) |
 | `GET /api/git`                  | –                                                         | files an initial commit would include |
 | `POST /api/git/init`            | –                                                         | init + initial commit, enable worktrees |
 | `POST /api/open`                | `{task?}`                                                 | open project or task folder with `xdg-open` |
@@ -190,6 +209,7 @@ worktrees appear in the Source Control view.
     orch/store.py      file-backed task store and event feed
     orch/runner.py     planner, worker loop, claude subprocess handling
     orch/advisor.py    advisor chat, worker-question drafts, attention nudges
+    orch/archive.py    board backup to a GitHub repo
     orch/server.py     HTTP API and static page server
     orch/cli.py        command line entry point
     orch/static/       single-page kanban UI

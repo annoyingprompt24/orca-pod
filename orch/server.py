@@ -7,6 +7,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import archive
 from .advisor import Advisor
 from .runner import Runner, plan
 from .store import STATUSES, Board
@@ -64,6 +65,8 @@ def make_handler(board: Board, runner: Runner, advisor: Advisor):
                                      "drafting": sorted(advisor.drafting)})
                 elif p == "/api/advisor":
                     self._send(200, {"messages": board.messages(), "busy": advisor.busy, "error": advisor.error})
+                elif p == "/api/archive":
+                    self._send(200, archive.preview(board))
                 elif p == "/api/git":
                     self._send(200, runner.git_preview())
                 elif p == "/api/events":
@@ -114,6 +117,8 @@ def make_handler(board: Board, runner: Runner, advisor: Advisor):
                     if tid not in advisor.drafting:
                         threading.Thread(target=advisor.draft_answer, args=(tid,), daemon=True).start()
                     self._send(202, {})
+                elif p == "/api/archive":
+                    self._send(200, archive.archive(board, b.get("repo", ""), b.get("visibility", "private")))
                 elif p == "/api/git/init":
                     runner.init_git()
                     self._send(200, {"worktrees": runner.use_worktrees})
