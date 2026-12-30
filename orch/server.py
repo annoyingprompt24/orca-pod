@@ -40,7 +40,13 @@ def make_handler(board: Board, runner: Runner, advisor: Advisor):
 
         def _body(self):
             n = int(self.headers.get("Content-Length") or 0)
-            return json.loads(self.rfile.read(n) or b"{}")
+            body = json.loads(self.rfile.read(n) or b"{}")
+            if isinstance(body, dict):
+                body.pop("by", None)  # authorship comes from the server, never from the request
+            return body
+
+        def _query(self):
+            return dict(kv.split("=", 1) for kv in self.path.partition("?")[2].split("&") if "=" in kv)
 
         def _guard(self, fn):
             try:
@@ -63,7 +69,14 @@ def make_handler(board: Board, runner: Runner, advisor: Advisor):
                                                 "concurrency": runner.concurrency, "worktrees": runner.use_worktrees},
                                      "planning": planning, "attention": advisor.attention(),
                                      "orbs": advisor.orbs(), "settings": board.settings(),
-                                     "drafting": sorted(advisor.drafting)})
+                                     "drafting": sorted(advisor.drafting),
+                                     "project": board.project(), "user": board.user})
+                elif p == "/api/project":
+                    self._send(200, {**board.project(), "user": board.user, "node": board.node})
+                elif p == "/api/journal":
+                    self._send(200, {"events": board.journal(int(self._query().get("after", 0)))})
+                elif p.startswith("/api/tasks/") and p.endswith("/history"):
+                    self._send(200, {"history": board.history(p.split("/")[3])})
                 elif p == "/api/advisor":
                     self._send(200, {"messages": board.messages(), "busy": advisor.busy, "error": advisor.error})
                 elif p == "/api/archive":
@@ -71,8 +84,7 @@ def make_handler(board: Board, runner: Runner, advisor: Advisor):
                 elif p == "/api/git":
                     self._send(200, runner.git_preview())
                 elif p == "/api/events":
-                    q = dict(kv.split("=", 1) for kv in self.path.partition("?")[2].split("&") if "=" in kv)
-                    lines, nxt = board.events_since(int(q.get("after", 0)))
+                    lines, nxt = board.events_since(int(self._query().get("after", 0)))
                     self._send(200, {"lines": lines, "next": nxt})
                 elif p.startswith("/api/tasks/") and p.endswith("/log"):
                     lp = board.log_path(p.split("/")[3])

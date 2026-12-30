@@ -92,7 +92,7 @@ async function refresh(){
   $('#runBtn').textContent=r.enabled?'Pause workers':'Start workers';
   $('#autoAdv').checked=S.settings.auto_advance;
   $('#gitBtn').hidden=r.worktrees;
-  $('#rinfo').textContent=`${r.active.length}/${r.concurrency} running`+(r.worktrees?'':' · shared tree (no commits yet)');
+  $('#rinfo').textContent=`${S.user} · ${r.active.length}/${r.concurrency} running`+(r.worktrees?'':' · shared tree (no commits yet)');
   $('#attn').innerHTML=S.attention.map(a=>`<span class="chip ${a.level}">${esc(a.text)}</span>`).join('');
   $('#msg').innerHTML=S.planning.busy?'Planning…':S.planning.error?`<span class="err">${esc(S.planning.error)}</span>`:'';
   $('#planBtn').disabled=S.planning.busy;
@@ -121,12 +121,19 @@ function render(){
       await api('/api/tasks/'+e.dataTransfer.getData('id'),'PATCH',{status:c.dataset.st});refresh()};
   });
 }
+function histLine(ev){
+  const when=new Date(ev.ts*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  const d=ev.data||{}, short=v=>{const s=typeof v==='string'?v:JSON.stringify(v);return s.length>60?s.slice(0,57)+'…':s};
+  const what=ev.op==='task.create'?`created (${d.status})`:ev.op==='task.delete'?'deleted'
+    :('status' in d?`→ ${d.status}`+(Object.keys(d).length>1?' · ':''):'')+Object.entries(d).filter(([k])=>k!=='status').map(([k,v])=>`${k}: ${short(v)}`).join(' · ');
+  return `${when}  ${ev.by}  ${what}`;
+}
 function open(html){$('#form').innerHTML=html;$('#dlg').showModal()}
 function close(){$('#dlg').close();refresh()}
 
 async function taskDialog(id){
   const t=S.tasks.find(x=>x.id===id); openId=id;
-  const log=(await api(`/api/tasks/${id}/log`)).log;
+  const [log,hist]=await Promise.all([api(`/api/tasks/${id}/log`).then(r=>r.log),api(`/api/tasks/${id}/history`).then(r=>r.history).catch(()=>[])]);
   open(`<h3>${t.id} · ${t.status}</h3>
     <label>Title</label><input id="f-title" value="${esc(t.title)}">
     <label>Description</label><textarea id="f-desc" rows="5">${esc(t.description)}</textarea>
@@ -142,6 +149,7 @@ async function taskDialog(id){
     ${t.qa&&t.qa.length?`<label>Clarifications given</label><pre>${esc(t.qa.map(x=>'Q: '+x.q+'\nA: '+x.a).join('\n\n'))}</pre>`:''}
     ${t.summary?`<label>Agent summary</label><pre>${esc(t.summary)}</pre>`:''}
     ${log?`<label>Log</label><pre>${esc(log)}</pre>`:''}
+    ${hist.length?`<label>History</label><pre>${esc(hist.slice().reverse().map(histLine).join('\n'))}</pre>`:''}
     <div class="row"><button type="button" id="del">Delete</button><button type="button" id="opn">Open folder</button><span class="sp"></span>
     ${t.status==='review'?'<button type="button" id="rej">Reject → ready</button><button type="button" id="app" class="primary">Approve → done</button>':''}
     <button type="button" id="cancel">Close</button><button type="button" id="save" class="primary">Save</button></div>`);

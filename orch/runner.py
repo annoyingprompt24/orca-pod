@@ -130,12 +130,12 @@ Use deps to express ordering. Do not duplicate existing tasks.
     ids, created = {}, []
     for item in data["tasks"]:
         t = board.create(item["title"], item["description"], inputs=item.get("inputs"),
-                         outputs=item.get("outputs"), status="ready" if auto_ready else "backlog")
+                         outputs=item.get("outputs"), status="ready" if auto_ready else "backlog", by="planner")
         ids[item["ref"]] = t["id"]
         created.append((t, item.get("deps", [])))
     out = []
     for t, deps in created:
-        out.append(board.update(t["id"], deps=[ids.get(d, d) for d in deps]))
+        out.append(board.update(t["id"], by="planner", deps=[ids.get(d, d) for d in deps]))
     board.event("plan", f"added {len(out)} tasks: " + ", ".join(t["id"] for t in out))
     return out
 
@@ -143,6 +143,7 @@ Use deps to express ordering. Do not duplicate existing tasks.
 class Runner:
     def __init__(self, board: Board, concurrency=2):
         self.board = board
+        self.agent = f"agent:{board.user}"  # whose subscription runs the work
         self.requested = concurrency
         self.use_worktrees = has_commits(board.root)
         self.concurrency = concurrency if self.use_worktrees else 1
@@ -154,7 +155,7 @@ class Runner:
         self._pool = ThreadPoolExecutor(max_workers=self.concurrency)
         for t in board.list():  # recover from a crash mid-run
             if t["status"] == "running":
-                board.update(t["id"], status="ready")
+                board.update(t["id"], by="orch (crash recovery)", status="ready")
 
     def start(self):
         threading.Thread(target=self._loop, daemon=True).start()
@@ -229,7 +230,7 @@ class Runner:
                     if self.stopping.is_set() or len(self.active) >= self.concurrency:
                         break
                     self.active.add(t["id"])
-                    self.board.update(t["id"], status="running", error="")
+                    self.board.update(t["id"], by=self.agent, status="running", error="")
                     self._pool.submit(self._work, t["id"])
             time.sleep(2)
 
@@ -261,7 +262,7 @@ A previous attempt at this task was interrupted, sent back for rework, or paused
         board = self.board
         task = board.get(tid)
         attempt = task.get("attempts", 0) + 1
-        board.update(tid, attempts=attempt)
+        board.update(tid, by=self.agent, attempts=attempt)
         task["attempts"] = attempt
         log = board.log_path(tid).open("a", buffering=1)
         log.write(f"\n--- attempt {attempt} ---\n")
@@ -281,7 +282,7 @@ A previous attempt at this task was interrupted, sent back for rework, or paused
                     if r.returncode:
                         raise RuntimeError(r.stderr)
                 cwd = wt
-                board.update(tid, branch=branch)
+                board.update(tid, by=self.agent, branch=branch)
             art = board.artifact_dir(tid)
             extra = ["--add-dir", str(board.artifacts)]
             res = run_claude(self._prompt(task, art, cwd), cwd, WORKER_TOOLS, extra=extra,
@@ -289,18 +290,18 @@ A previous attempt at this task was interrupted, sent back for rework, or paused
             if self.stopping.is_set():
                 log.write("\n== interrupted by shutdown ==\n")
                 board.event(tid, "interrupted by shutdown; back to ready")
-                board.update(tid, status="ready")
+                board.update(tid, by=self.agent, status="ready")
                 return
             summary = res.get("result", "")
             log.write(f"\n== finished ({res.get('subtype', '')}) ==\n{summary}\n")
             if not res.get("is_error") and summary.lstrip().startswith("QUESTION:"):
                 question = summary.lstrip()[len("QUESTION:"):].strip()
-                board.update(tid, status="blocked", question=question, draft="")
+                board.update(tid, by=self.agent, status="blocked", question=question, draft="")
                 board.event(tid, f"BLOCKED: {question[:200]}")
                 if self.on_blocked:
                     self.on_blocked(tid)
             elif res.get("is_error"):
-                board.update(tid, status="failed", error=summary[:500])
+                board.update(tid, by=self.agent, status="failed", error=summary[:500])
                 board.event(tid, f"FAILED: {summary[:200]}")
             else:
                 auto = board.get(tid)["auto_advance"]  # re-read: the human may have changed it mid-run
@@ -308,11 +309,11 @@ A previous attempt at this task was interrupted, sent back for rework, or paused
                     auto = board.settings()["auto_advance"]
                 nxt = "done" if auto else "review"
                 board.event(tid, f"finished -> {nxt}" + (" (auto-advance)" if auto else ""))
-                board.update(tid, status=nxt, summary=summary)
+                board.update(tid, by=self.agent, status=nxt, summary=summary)
         except Exception as e:  # noqa: BLE001 - surface any failure on the card
             log.write(f"\nERROR: {e}\n")
             board.event(tid, f"ERROR: {e}")
-            board.update(tid, status="failed", error=str(e)[:500])
+            board.update(tid, by=self.agent, status="failed", error=str(e)[:500])
         finally:
             log.close()
             self.active.discard(tid)

@@ -147,11 +147,11 @@ class Advisor:
             issue = issues.get(t["id"])
             if not issue:
                 if t["flag"]:
-                    self.board.update(t["id"], flag="")
+                    self.board.update(t["id"], by="advisor", flag="")
                 continue
             if t["flag"] == issue["key"]:
                 continue
-            self.board.update(t["id"], flag=issue["key"])
+            self.board.update(t["id"], by="advisor", flag=issue["key"])
             if baseline:
                 continue
             self.board.event("advisor", f"flagged {t['id']}: {issue['reason']}")
@@ -207,7 +207,7 @@ depends on a human preference or fact you cannot determine, say so and state the
             res = run_claude(prompt, board.root, PLANNER_TOOLS, permission_mode="plan",
                              extra=["--json-schema", json.dumps(DRAFT_SCHEMA)])
             if not res.get("is_error") and board.get(tid)["status"] == "blocked":
-                board.update(tid, draft=structured(res)["answer"])
+                board.update(tid, by="advisor", draft=structured(res)["answer"])
                 board.event("advisor", f"drafted an answer for {tid}")
         except Exception as e:  # noqa: BLE001
             board.event("advisor", f"could not draft answer for {tid}: {e}")

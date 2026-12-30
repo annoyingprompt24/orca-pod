@@ -11,7 +11,7 @@ import time
 
 from .store import Board
 
-IGNORE = "worktrees/\n*.tmp\n"  # worktrees are checkouts of the project, not board data
+IGNORE = "worktrees/\n*.tmp\n.lock\n"  # worktrees are checkouts of the project, not board data
 MAX_BYTES = 50 * 1024 * 1024  # GitHub rejects files over 100 MB; stop well before that
 RISKY = re.compile(r"(^|/)(\.env.*|.*\.(pem|key|p12|pfx)|id_(rsa|ed25519).*|credentials.*|.*secret.*)$", re.I)
 NAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
@@ -50,7 +50,7 @@ def _candidates(board: Board) -> list[str]:
     found = []
     for dirpath, dirs, files in os.walk(board.dir):
         dirs[:] = [d for d in dirs if d not in ("worktrees", ".git")]
-        found += [os.path.relpath(os.path.join(dirpath, f), board.dir) for f in files if not f.endswith(".tmp")]
+        found += [os.path.relpath(os.path.join(dirpath, f), board.dir) for f in files if not f.endswith(".tmp") and f != ".lock"]
     return sorted(found)
 
 

@@ -28,6 +28,16 @@ Then, in the board:
 Workers are paused unless you pass `--run` or click **Start workers**. The **Advisor** button opens a chat panel
 (see below), and the strip under the header lists what currently needs your attention.
 
+## Journal, history and project id
+
+Every change to the board (task created, field changed, deleted; scope or settings edited) is appended to
+`.board/journal.jsonl` with who made it (`by`) and when. The task files, `scope.md` and `settings.json` are rebuilt
+from the journal, and each task dialog shows its **History**. `by` is your name (`$ORCH_USER`, else git
+`user.name`, else your login), `agent:<you>` for your workers, `planner` or `advisor`.
+`.board/project.json` holds the project's id, which stays the same on every machine that shares the board.
+Boards made before the journal are imported automatically on first start. Task ids are never reused.
+See [docs/multi-user.md](docs/multi-user.md) for the plan to share boards between people over Tailscale.
+
 ## Statuses
 
 | Status    | Meaning                                                                    |
@@ -194,6 +204,9 @@ The server listens on `127.0.0.1` only. Bodies and responses are JSON.
 | `PATCH /api/tasks/T-nnn`        | any task fields except `id`/`created`                     | update (e.g. `{"status":"ready"}`) |
 | `DELETE /api/tasks/T-nnn`       | –                                                         | delete; removes it from others' `deps` |
 | `GET /api/tasks/T-nnn/log`      | –                                                         | `{log}`                         |
+| `GET /api/tasks/T-nnn/history`  | –                                                         | `{history}`: journal events for the task |
+| `GET /api/journal?after=<seq>`  | –                                                         | `{events}` with `seq` > after   |
+| `GET /api/project`              | –                                                         | project id and name, local user and host |
 | `GET /api/events?after=<bytes>` | –                                                         | `{lines, next}` – poll with `next` |
 | `POST /api/scope`               | `{scope}`                                                 | replace `scope.md`              |
 | `POST /api/plan`                | `{goal}`                                                  | run the planner (async, 202)    |
@@ -210,8 +223,8 @@ The server listens on `127.0.0.1` only. Bodies and responses are JSON.
 | `POST /api/git/init`            | –                                                         | init + initial commit, enable worktrees |
 | `POST /api/open`                | `{task?}`                                                 | open project or task folder with `xdg-open` |
 
-Prefer the API or CLI over editing `tasks/*.json` by hand while the server runs; the server rewrites those files
-atomically but does not coordinate with outside writers. Reading them directly is always safe.
+Prefer the API or CLI over editing `tasks/*.json` or `scope.md` by hand. Reading them is always safe. Hand edits
+are picked up the next time orch starts (journaled as `<you> (file edit)`); a running server may overwrite them first.
 
 Example – add a task and approve it:
 
@@ -241,7 +254,7 @@ worktrees appear in the Source Control view.
 
 ## Layout of this repo
 
-    orch/store.py      file-backed task store and event feed
+    orch/store.py      journal, file-backed task views and event feed
     orch/runner.py     planner, worker loop, claude subprocess handling
     orch/advisor.py    advisor chat, worker-question drafts, attention nudges
     orch/archive.py    board backup to a GitHub repo
