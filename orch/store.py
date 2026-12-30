@@ -18,8 +18,10 @@ from pathlib import Path
 
 try:
     import fcntl
-except ImportError:  # Windows: in-process locking only
+    msvcrt = None
+except ImportError:  # Windows
     fcntl = None
+    import msvcrt
 
 STATUSES = ["backlog", "ready", "running", "blocked", "review", "done", "failed"]
 OPS = ("task.create", "task.update", "task.delete", "scope.set", "settings.set")
@@ -44,16 +46,29 @@ class _BoardLock:
 
     def __enter__(self):
         self.rlock.acquire()
-        if self.depth == 0 and fcntl and self.path.parent.is_dir():
-            self.fd = open(self.path, "a")
-            fcntl.flock(self.fd, fcntl.LOCK_EX)
+        if self.depth == 0 and self.path.parent.is_dir():
+            self.fd = open(self.path, "a+")
+            if fcntl:
+                fcntl.flock(self.fd, fcntl.LOCK_EX)
+            else:
+                self.fd.seek(0)
+                while True:  # LK_LOCK gives up after ~10s; keep waiting like flock does
+                    try:
+                        msvcrt.locking(self.fd.fileno(), msvcrt.LK_LOCK, 1)
+                        break
+                    except OSError:
+                        continue
         self.depth += 1
         return self
 
     def __exit__(self, *exc):
         self.depth -= 1
         if self.depth == 0 and self.fd:
-            fcntl.flock(self.fd, fcntl.LOCK_UN)
+            if fcntl:
+                fcntl.flock(self.fd, fcntl.LOCK_UN)
+            else:
+                self.fd.seek(0)
+                msvcrt.locking(self.fd.fileno(), msvcrt.LK_UNLCK, 1)
             self.fd.close()
             self.fd = None
         self.rlock.release()
@@ -70,10 +85,13 @@ def _load(path: Path) -> dict:
 
 
 def whoami(root: Path | None = None) -> str:
-    """The local human: $ORCH_USER, else git user.name, else the OS login. (Tailscale identity replaces this
-    once boards are shared.)"""
+    """The local human: $ORCH_USER, else the name from setup, else git user.name, else the OS login.
+    (Tailscale identity replaces this once boards are shared.)"""
     if os.environ.get("ORCH_USER"):
         return os.environ["ORCH_USER"]
+    from . import config
+    if config.settings()["name"]:
+        return config.settings()["name"]
     try:
         name = subprocess.run(["git", "config", "user.name"], cwd=root, capture_output=True, text=True).stdout.strip()
     except OSError:

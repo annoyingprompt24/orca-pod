@@ -1,6 +1,7 @@
 # Multi-user orch: design
 
-Status: **step 1 done** (journal + project id, this branch). Everything else is planned.
+Status: **steps 1 and 4a done** (journal + project id; project overview, setup wizard, settings, cross-platform).
+Sharing itself is planned.
 
 ## Goals
 
@@ -13,7 +14,9 @@ Status: **step 1 done** (journal + project id, this branch). Everything else is 
 
 ## User experience
 
-`orch start` opens a launcher (local web page) listing projects:
+`orch` (or `orch start`) opens the project overview, also reached by clicking **Orch Board** on any board. It has
+a first-run setup wizard (name → tool checks with per-OS install commands → defaults) and a Settings dialog.
+Statuses (built: running offline, paused, folder missing; the online ones come with sync):
 
 | Shown as                 | Meaning                                                              |
 |--------------------------|----------------------------------------------------------------------|
@@ -25,6 +28,38 @@ Status: **step 1 done** (journal + project id, this branch). Everything else is 
 
 Starting a paused or new project asks: **Host online** (others on the tailnet can join) or **Run offline**
 (local only). An offline project can go online later: same project id, same journal.
+
+### Joining with a 6-digit code
+
+1. Host opens **Share** on a hosted board: orch shows a 6-digit code, valid for 10 minutes.
+2. Joiner clicks **Join board** and types the code. Their orch asks each online peer in `tailscale status --json`
+   (`GET /api/join?code=…` on the orch port) whether it has a pending invite with that code.
+3. The matching host shows "Sam (sam@…) wants to join Simply Lawnbowls · Allow / Deny".
+4. On Allow, the joiner's orch copies the journal and clones the project repo over the tailnet into their
+   projects folder, registers the project under the same id and starts it as a client.
+
+The code only finds the board and asks for consent: the security boundary is the tailnet plus the host's
+approval. Wrong guesses are rate-limited (5 per peer per code, then the code is void).
+
+Getting onto the same tailnet (one time): the wizard links to Tailscale sign-in; the host either invites the
+joiner to their tailnet (Tailscale admin → Invite users) or shares just their machine with the joiner's
+Tailscale account (node sharing), which works across tailnets.
+
+### Including Tailscale
+
+- **Now**: the wizard and `orch doctor` detect Tailscale and show the install command for the OS
+  (winget / Mac App Store / install script) and `tailscale up`.
+- **Planned (packaging step)**: bundle a small helper built on Tailscale's `tsnet` library, so orch runs its own
+  Tailscale node in user space: no system install, no admin rights, its own node name (`orch-<user>`). Signing in
+  is still one browser link. Orch talks to the helper on localhost; the system Tailscale is used if present.
+
+### Portability and download
+
+- **Now**: pure Python standard library; runs on Windows, macOS and Linux (`pipx install`, or `python -m orch`).
+  Platform config folders, file locking (`fcntl` / `msvcrt`), `claude.exe`/`.cmd` resolution, opening folders and
+  UTF-8 on Windows are handled.
+- **Planned**: one-file downloads per OS built by GitHub Actions (PyInstaller, plus the tsnet helper), so a new
+  user installs Claude Code, downloads orch, runs it, and the wizard does the rest.
 
 Projects are found two ways: a local registry (`~/.config/orch/projects.json`, project id → path) and the tailnet
 (orch asks each peer in `tailscale status --json` for `GET /api/hello` on the orch port).
@@ -101,6 +136,8 @@ host rejoins (step 4).
 1. ✅ Journal + project id + `by` on every change + task history in the UI (`/api/journal`, `/api/tasks/T/history`).
 2. Sync protocol: host mode (sequencer, `/api/propose`, long-poll `/api/journal`), client mode, offline queue.
 3. Claims + heartbeats + per-user workers + permission checks; Tailscale identity.
-4. Launcher (`orch start`), project registry, tailnet discovery, host/offline prompt, take-over and resync.
+4. ✅ (a) Overview (`orch start`), setup wizard, settings, project registry, offline/host prompt, cross-platform.
+   (b) Tailnet discovery, join by code, host online, take-over and resync.
 5. Git over the tailnet, eager branch fetch, artifacts in branches.
-6. UI: claimer on cards, online members, locked controls on others' tasks, sync-conflict notices, cost per user.
+6. Packaging: per-OS downloads with the tsnet helper.
+7. UI: claimer on cards, online members, locked controls on others' tasks, sync-conflict notices, cost per user.

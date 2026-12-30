@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orch Board</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1c2025;--card:#fff;--line:#d9dde3;--muted:#6b7280;--accent:#2563eb;--bad:#dc2626;--ok:#16a34a;--warn:#d97706}
+@media(prefers-color-scheme:dark){:root{--bg:#14161a;--fg:#e6e8eb;--card:#1e2127;--line:#323741;--muted:#9099a6;--accent:#60a5fa;--bad:#f87171;--ok:#4ade80;--warn:#fbbf24}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,sans-serif}
+header{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0 8px 0 0}.sp{flex:1}
+button,input,textarea,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button{cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button:disabled{opacity:.5;cursor:default}
+main{max-width:1100px;margin:0 auto;padding:16px}
+#banner{display:none;margin-bottom:14px;padding:10px 12px;border:1px solid var(--warn);border-radius:8px;color:var(--warn)}#banner.on{display:flex;gap:10px;align-items:center}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.proj{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.proj.running{border-color:var(--ok)}.proj h3{margin:0;font-size:15px;display:flex;gap:8px;align-items:center}
+.proj h3 a{color:inherit;text-decoration:none}.proj h3 a:hover{color:var(--accent)}
+.path{font:12px ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}
+.pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.pill.running{border-color:var(--ok);color:var(--ok)}.pill.missing{border-color:var(--bad);color:var(--bad)}
+.counts{font-size:12px;color:var(--muted)}.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
+.acts button{padding:3px 10px;font-size:13px}
+.empty{text-align:center;color:var(--muted);padding:12vh 16px}.empty h2{color:var(--fg);font-size:18px}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);width:min(620px,94vw);padding:18px}
+dialog::backdrop{background:#0008}dialog h3{margin:0 0 6px}
+dialog label{display:block;margin:10px 0 3px;font-size:12px;color:var(--muted)}dialog input:not([type=checkbox]):not([type=radio]),dialog textarea,dialog select{width:100%}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;align-items:center}.m{color:var(--muted);font-size:13px}
+.err{color:var(--bad)}.chk{display:flex;gap:6px;align-items:center;margin-top:10px;font-size:13px}.chk input{margin:0}
+.check{display:grid;grid-template-columns:22px 1fr;gap:2px 8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.check .i{font-weight:700}.check .i.ok{color:var(--ok)}.check .i.bad{color:var(--bad)}.check .i.skip{color:var(--warn)}
+.check code{display:block;margin-top:4px;padding:5px 8px;background:var(--bg);border-radius:6px;font-size:12px;overflow-wrap:anywhere;user-select:all}
+.steps{display:flex;gap:6px;margin-bottom:12px}.steps span{flex:1;height:4px;border-radius:2px;background:var(--line)}.steps span.on{background:var(--accent)}
+.opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px;cursor:pointer}
+.opt.off{opacity:.55;cursor:default}.opt input{margin-top:3px}.opt b{display:block}
+.code{font:600 22px ui-monospace,monospace;letter-spacing:.35em;text-align:center}
+</style></head><body>
+<header>
+  <h1>Orch Board</h1><span class="sp"></span>
+  <button id="joinBtn">Join board</button>
+  <button id="addBtn">Add existing folder</button>
+  <button id="newBtn" class="primary">+ New project</button>
+  <button id="setBtn">Settings</button>
+</header>
+<main>
+  <div id="banner"><span id="bannerTxt"></span><span class="sp"></span><button id="fixBtn">Open setup</button></div>
+  <div id="grid"></div>
+</main>
+<dialog id="dlg"><form method="dialog" id="form"></form></dialog>
+<script>
+const $=s=>document.querySelector(s);
+const api=async(path,method='GET',body)=>{
+  const r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||r.status); return j;
+};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let O=null, C=null;
+function open(html){$('#form').innerHTML=html;if(!$('#dlg').open)$('#dlg').showModal()}
+function close(){$('#dlg').close();load()}
+const fail=(e,where='#err')=>{const el=$(where);if(el)el.textContent=e.message;else alert(e.message)};
+
+const STATUS={running:'Running · offline (local)',paused:'Paused',missing:'Folder missing'};
+const ORDER=['running','blocked','review','ready','failed','backlog','done'];
+async function load(){
+  try{O=await api('/api/app/overview')}catch(e){$('#grid').innerHTML=`<p class="err">${esc(e.message)}</p>`;return}
+  if(!O.settings.setup_done&&!$('#dlg').open){wizard(0);return}
+  if($('#dlg').open)return;
+  const ps=O.projects;
+  $('#grid').style.display=ps.length?'grid':'block';
+  $('#grid').innerHTML=ps.length?ps.map(p=>{
+    const counts=p.counts?ORDER.filter(s=>p.counts[s]).map(s=>`${p.counts[s]} ${s}`).join(' · ')||'no tasks yet':'';
+    const run=p.status==='running';
+    return `<div class="proj ${p.status}">
+      <h3>${run?`<a href="/p/${p.id}/">${esc(p.name)}</a>`:esc(p.name)}<span class="sp"></span><span class="pill ${p.status}">${STATUS[p.status]}</span></h3>
+      <div class="path">${esc(p.path)}</div>
+      <div class="counts">${esc(counts)}${run?` · workers ${p.workers?`on (${p.active} running)`:'paused'}`:''}</div>
+      <div class="acts">
+        ${run?`<button class="primary" data-a="board" data-id="${p.id}">Open board</button><button data-a="stop" data-id="${p.id}">Stop</button>`
+             :p.status==='paused'?`<button class="primary" data-a="start" data-id="${p.id}">Start…</button>`:''}
+        ${p.status!=='missing'?`<button data-a="open" data-id="${p.id}">Open folder</button>`:''}
+        <span class="sp"></span><button data-a="forget" data-id="${p.id}" title="Remove from this list (files are kept)">Remove</button>
+      </div></div>`}).join('')
+    :`<div class="empty"><h2>No projects yet</h2><p>Create a new project, or add a folder you already have.</p>
+      <p><button class="primary" onclick="newProject()">+ New project</button> <button onclick="addExisting()">Add existing folder</button></p></div>`;
+}
+$('#grid').onclick=async e=>{
+  const b=e.target.closest('button[data-a]');if(!b)return;
+  const p=O.projects.find(x=>x.id===b.dataset.id), a=b.dataset.a;
+  try{
+    if(a==='board')location.href=`/p/${p.id}/`;
+    else if(a==='start')startDialog(p);
+    else if(a==='stop'){if(!p.active||confirm(`${p.active} agent(s) are working in ${p.name}. Stop them? Their tasks go back to ready.`)){await api(`/api/app/projects/${p.id}/stop`,'POST',{});load()}}
+    else if(a==='open')await api(`/api/app/projects/${p.id}/open`,'POST',{});
+    else if(a==='forget'){if(confirm(`Remove ${p.name} from this list? The folder and its board are kept; add it again any time.`)){await api(`/api/app/projects/${p.id}/forget`,'POST',{});load()}}
+  }catch(err){alert(err.message)}
+};
+
+function startDialog(p){
+  const ts=C&&C.items.find(i=>i.id==='tailscale');
+  open(`<h3>Start ${esc(p.name)}</h3><p class="m">How should this project run?</p>
+    <label class="opt"><input type="radio" name="mode" value="local" checked><span><b>Offline (local)</b>
+      <span class="m">Runs on this computer only, with your own Claude account. You can share it later.</span></span></label>
+    <label class="opt off"><input type="radio" name="mode" value="host" disabled><span><b>Online, hosted by me</b>
+      <span class="m">Others on your Tailscale network join with a 6-digit code. Each person's agents use their own account.
+      <br>Coming with board sharing.${ts&&!ts.ok?' Tailscale is not set up yet (see Settings).':''}</span></span></label>
+    <p id="err" class="err"></p>
+    <div class="row"><button type="button" id="cancel">Cancel</button><button type="button" id="go" class="primary">Start</button></div>`);
+  $('#cancel').onclick=close;
+  $('#go').onclick=async()=>{try{await api(`/api/app/projects/${p.id}/start`,'POST',{mode:document.querySelector('input[name=mode]:checked').value});location.href=`/p/${p.id}/`}catch(e){fail(e)}};
+}
+
+function newProject(){
+  const dir=O.settings.projects_dir, sep=O.platform==='windows'?'\\':'/';
+  open(`<h3>New project</h3>
+    <label>Name</label><input id="n-name" placeholder="e.g. Simply Lawnbowls" autofocus>
+    <label>Create in</label><input id="n-dir" value="${esc(dir)}">
+    <p class="m" id="n-path"></p>
+    <label>What is this project? (optional; becomes the shared scope every agent reads)</label>
+    <textarea id="n-scope" rows="4" placeholder="Goal, tech stack, constraints. You can edit this later from Scope."></textarea>
+    <label class="chk"><input type="checkbox" id="n-git" checked> Create a git repository (lets agents work in parallel on separate branches)</label>
+    <p id="err" class="err"></p>
+    <div class="row"><button type="button" id="cancel">Cancel</button><button type="button" id="go" class="primary">Create and start</button></div>`);
+  const prev=()=>{const n=$('#n-name').value.trim().replace(/[<>:"/\\|?*]/g,'');$('#n-path').textContent=n?`Folder: ${$('#n-dir').value.replace(/[\\/]$/,'')}${sep}${n}`:''};
+  $('#n-name').oninput=$('#n-dir').oninput=prev;$('#cancel').onclick=close;
+  $('#go').onclick=async()=>{$('#go').disabled=true;try{
+    const r=await api('/api/app/projects','POST',{name:$('#n-name').value,parent:$('#n-dir').value,git:$('#n-git').checked,scope:$('#n-scope').value,start:true});
+    location.href=`/p/${r.id}/`}catch(e){fail(e);$('#go').disabled=false}};
+}
+function addExisting(){
+  open(`<h3>Add existing folder</h3><p class="m">A project folder on this computer. If it has no board yet, one is created in <code>.board/</code>.</p>
+    <label>Folder path</label><input id="a-path" placeholder="${O.platform==='windows'?'C:\\Users\\you\\code\\my-game':'/home/you/code/my-game'}" autofocus>
+    <p id="err" class="err"></p>
+    <div class="row"><button type="button" id="cancel">Cancel</button><button type="button" id="go" class="primary">Add</button></div>`);
+  $('#cancel').onclick=close;
+  $('#go').onclick=async()=>{try{await api('/api/app/projects/add','POST',{path:$('#a-path').value});close()}catch(e){fail(e)}};
+}
+function joinDialog(){
+  const ts=C&&C.items.find(i=>i.id==='tailscale');
+  open(`<h3>Join a board</h3>
+    <p class="m">Ask the host for the 6-digit code shown on their board. You both need Tailscale on the same network; your agents run with your own Claude account.</p>
+    <input class="code" maxlength="6" inputmode="numeric" placeholder="000000" disabled>
+    <p class="m">${ts&&ts.ok?'Tailscale is connected.':'Tailscale: '+esc(ts?ts.detail:'checking…')+'. Set it up from Settings.'}</p>
+    <p class="m"><b>Coming with board sharing.</b> For now, projects run offline on each computer.</p>
+    <div class="row"><button type="button" id="cancel">Close</button></div>`);
+  $('#cancel').onclick=close;
+}
+
+function checksHtml(c){
+  return c.items.map(i=>`<div class="check"><span class="i ${i.ok?'ok':i.required?'bad':'skip'}">${i.ok?'✓':i.required?'✗':'–'}</span>
+    <div><b>${esc(i.name)}</b> <span class="m">${esc(i.detail)}${i.required?'':' · optional'}</span>
+    ${i.why?`<div class="m">${esc(i.why)}</div>`:''}
+    ${!i.ok&&i.fix?`<div class="m">Run this, then press Check again:</div><code>${esc(i.fix)}</code>`:''}</div></div>`).join('');
+}
+async function getChecks(){C=await api('/api/app/checks');banner();return C}
+function banner(){
+  const missing=C.items.filter(i=>i.required&&!i.ok).map(i=>i.name);
+  $('#banner').classList.toggle('on',!!missing.length&&O&&O.settings.setup_done);
+  $('#bannerTxt').textContent=missing.length?`Not ready to run agents: ${missing.join(', ')} needs attention.`:'';
+}
+
+async function wizard(step){
+  const s=O.settings, bar=`<div class="steps">${[0,1,2].map(i=>`<span class="${i<=step?'on':''}"></span>`).join('')}</div>`;
+  if(step===0){
+    open(`${bar}<h3>Welcome to Orch Board</h3>
+      <p class="m">Plan work as tasks on a board, and let Claude agents run them on your computer. Setup takes about a minute.</p>
+      <label>Your name (shown on every change you make)</label><input id="w-name" value="${esc(s.name||O.suggested_name||'')}">
+      <p id="err" class="err"></p>
+      <div class="row"><button type="button" id="next" class="primary">Next</button></div>`);
+    $('#next').onclick=async()=>{const n=$('#w-name').value.trim();if(!n)return fail(new Error('enter a name'));
+      O.settings=await api('/api/app/settings','POST',{name:n});wizard(1)};
+  }else if(step===1){
+    open(`${bar}<h3>Check your tools</h3><p class="m">Checking…</p>`);
+    const c=await getChecks();
+    open(`${bar}<h3>Check your tools</h3>
+      <p class="m">Orch uses Claude Code to run agents, so they work with your own Claude subscription or API key.</p>
+      ${checksHtml(c)}
+      ${c.ready?'':'<p class="m">You can finish setup now and fix these later, but agents will not run until the required items are ✓.</p>'}
+      <div class="row"><button type="button" id="back">Back</button><span class="sp"></span><button type="button" id="again">Check again</button><button type="button" id="next" class="primary">Next</button></div>`);
+    $('#back').onclick=()=>wizard(0);$('#again').onclick=()=>wizard(1);$('#next').onclick=()=>wizard(2);
+  }else{
+    open(`${bar}<h3>Defaults</h3>
+      <label>Create new projects in</label><input id="w-dir" value="${esc(s.projects_dir)}">
+      <label>Agents running at once per project</label><select id="w-j">${[1,2,3,4,6,8].map(n=>`<option ${n===s.concurrency?'selected':''}>${n}</option>`).join('')}</select>
+      <label class="chk"><input type="checkbox" id="w-run" ${s.start_workers?'checked':''}> Start agents as soon as a project starts (otherwise press Start workers on the board)</label>
+      <label class="chk"><input type="checkbox" id="w-open" ${s.open_browser?'checked':''}> Open this page when orch starts</label>
+      <p id="err" class="err"></p>
+      <div class="row"><button type="button" id="back">Back</button><span class="sp"></span><button type="button" id="done" class="primary">Finish</button></div>`);
+    $('#back').onclick=()=>wizard(1);
+    $('#done').onclick=async()=>{try{O.settings=await api('/api/app/settings','POST',{projects_dir:$('#w-dir').value,concurrency:+$('#w-j').value,
+      start_workers:$('#w-run').checked,open_browser:$('#w-open').checked,setup_done:true});close();if(!O.projects.length)setTimeout(newProject,100)}catch(e){fail(e)}};
+  }
+}
+async function settingsDialog(){
+  const s=O.settings;
+  open(`<h3>Settings</h3>
+    <label>Your name</label><input id="s-name" value="${esc(s.name)}">
+    <label>Create new projects in</label><input id="s-dir" value="${esc(s.projects_dir)}">
+    <label>Agents running at once per project (applies when a project starts)</label><select id="s-j">${[1,2,3,4,6,8].map(n=>`<option ${n===s.concurrency?'selected':''}>${n}</option>`).join('')}</select>
+    <label class="chk"><input type="checkbox" id="s-run" ${s.start_workers?'checked':''}> Start agents as soon as a project starts</label>
+    <label class="chk"><input type="checkbox" id="s-open" ${s.open_browser?'checked':''}> Open this page when orch starts</label>
+    <label>Tools</label><div id="s-checks" class="m">Checking…</div>
+    <p id="err" class="err"></p>
+    <div class="row"><button type="button" id="wiz">Run setup again</button><button type="button" id="again">Check again</button><span class="sp"></span>
+      <button type="button" id="cancel">Cancel</button><button type="button" id="save" class="primary">Save</button></div>`);
+  const fill=async()=>{$('#s-checks').innerHTML='Checking…';$('#s-checks').innerHTML=checksHtml(await getChecks())};fill();
+  $('#again').onclick=fill;$('#cancel').onclick=close;$('#wiz').onclick=()=>wizard(0);
+  $('#save').onclick=async()=>{try{O.settings=await api('/api/app/settings','POST',{name:$('#s-name').value,projects_dir:$('#s-dir').value,
+    concurrency:+$('#s-j').value,start_workers:$('#s-run').checked,open_browser:$('#s-open').checked});close()}catch(e){fail(e)}};
+}
+$('#newBtn').onclick=newProject;$('#addBtn').onclick=addExisting;$('#joinBtn').onclick=joinDialog;
+$('#setBtn').onclick=settingsDialog;$('#fixBtn').onclick=settingsDialog;
+$('#dlg').addEventListener('close',()=>load());
+load().then(()=>getChecks().catch(()=>{}));setInterval(load,3000);
+</script></body></html>

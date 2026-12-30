@@ -2,8 +2,10 @@
 import ctypes
 import json
 import os
+import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -41,7 +43,7 @@ def _die_with_parent():
     """Linux: have the kernel SIGTERM the agent if this process dies, even on kill -9."""
     try:
         ctypes.CDLL("libc.so.6").prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
-    except OSError:
+    except (OSError, AttributeError):  # not Linux
         pass
 
 
@@ -59,14 +61,20 @@ def has_commits(root: Path) -> bool:
 
 
 def run_claude(prompt: str, cwd: Path, tools: list[str], extra=None, on_event=None,
-               permission_mode="acceptEdits") -> dict:
+               permission_mode="acceptEdits", track: set | None = None) -> dict:
     """Run claude headless, streaming events to on_event. Returns the final result event."""
-    cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
+    exe = shutil.which("claude")  # resolves claude.exe / claude.cmd on Windows
+    if not exe:
+        return {"is_error": True, "result": "Claude Code (`claude`) is not installed or not on PATH; see the setup wizard"}
+    cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose",
            "--permission-mode", permission_mode, "--allowedTools", *tools, *(extra or [])]
     proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            stdin=subprocess.DEVNULL, text=True,
-                            preexec_fn=_die_with_parent if os.name == "posix" else None)
+                            stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                            preexec_fn=_die_with_parent if sys.platform.startswith("linux") else None,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     _children.add(proc)
+    if track is not None:
+        track.add(proc)
     final = {}
     for line in proc.stdout:
         try:
@@ -80,6 +88,8 @@ def run_claude(prompt: str, cwd: Path, tools: list[str], extra=None, on_event=No
     err = proc.stderr.read()
     proc.wait()
     _children.discard(proc)
+    if track is not None:
+        track.discard(proc)
     if not final:
         final = {"is_error": True, "result": err.strip() or f"claude exited {proc.returncode}"}
     return final
@@ -150,6 +160,7 @@ class Runner:
         self.enabled = False
         self.on_blocked = None  # called with a task id when a worker asks a question
         self.active: set[str] = set()
+        self.procs: set[subprocess.Popen] = set()  # this runner's agents only
         self._stop = threading.Event()
         self.stopping = threading.Event()
         self._pool = ThreadPoolExecutor(max_workers=self.concurrency)
@@ -210,7 +221,8 @@ class Runner:
         """Stop scheduling, terminate running agents and put their tasks back to ready."""
         self.stopping.set()
         self._stop.set()
-        kill_children()
+        for proc in list(self.procs):
+            proc.terminate()
         self._pool.shutdown(wait=True)
 
     def runnable(self) -> list[dict]:
@@ -286,7 +298,7 @@ A previous attempt at this task was interrupted, sent back for rework, or paused
             art = board.artifact_dir(tid)
             extra = ["--add-dir", str(board.artifacts)]
             res = run_claude(self._prompt(task, art, cwd), cwd, WORKER_TOOLS, extra=extra,
-                             on_event=emit)
+                             on_event=emit, track=self.procs)
             if self.stopping.is_set():
                 log.write("\n== interrupted by shutdown ==\n")
                 board.event(tid, "interrupted by shutdown; back to ready")

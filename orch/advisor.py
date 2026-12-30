@@ -127,17 +127,22 @@ class Advisor:
         return orbs
 
     def start_monitor(self, interval: float = 5):
+        self._stop = threading.Event()
         threading.Thread(target=self._monitor, args=(interval,), daemon=True).start()
+
+    def stop_monitor(self):
+        if getattr(self, "_stop", None):
+            self._stop.set()
 
     def _monitor(self, interval: float):
         first = True
-        while True:
+        while not self._stop.is_set():
             try:
                 self.check_issues(baseline=first)
             except Exception as e:  # noqa: BLE001 - keep monitoring
                 self.board.event("advisor", f"monitor error: {e}")
             first = False
-            time.sleep(interval)
+            self._stop.wait(interval)
 
     def check_issues(self, baseline: bool = False):
         """Flag each new issue once. With baseline=True, issues that already exist are marked but not triaged, so

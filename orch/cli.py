@@ -1,18 +1,32 @@
 import argparse
-import threading
+import os
+import subprocess
+import sys
 from pathlib import Path
 
-from . import archive
-from .advisor import Advisor
-from .runner import Runner, plan
+from . import archive, checks, config
+from .app import App
+from .runner import plan
 from .server import serve
 from .store import Board
 
 
+def _utf8():
+    """Windows: rerun in UTF-8 mode so scope, logs and task text are read and written as UTF-8 everywhere."""
+    if sys.platform == "win32" and not sys.flags.utf8_mode and not os.environ.get("ORCH_NO_UTF8_RELAUNCH"):
+        env = {**os.environ, "ORCH_NO_UTF8_RELAUNCH": "1"}
+        raise SystemExit(subprocess.call([sys.executable, "-X", "utf8", "-m", "orch", *sys.argv[1:]], env=env))
+
+
 def main():
+    _utf8()
     ap = argparse.ArgumentParser(prog="orch", description="Multi-agent kanban orchestrator for Claude Code")
     ap.add_argument("-C", "--project", default=".", help="project directory (default: cwd)")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd")
+    st = sub.add_parser("start", help="open the project overview (default when no command is given)")
+    st.add_argument("--port", type=int, help="port (default from settings, 8765)")
+    st.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    sub.add_parser("doctor", help="check that Claude Code, git and Tailscale are set up")
     sub.add_parser("init", help="create .board/ in the project")
     p = sub.add_parser("plan", help="have the planner agent fill the backlog")
     p.add_argument("goal")
@@ -25,19 +39,37 @@ def main():
     a = sub.add_parser("add", help="add a task by hand")
     a.add_argument("title")
     a.add_argument("-d", "--description", default="")
-    s = sub.add_parser("serve", help="run the kanban UI and worker loop")
-    s.add_argument("--port", type=int, default=8765)
-    s.add_argument("-j", "--concurrency", type=int, default=2)
+    s = sub.add_parser("serve", help="start one project (-C) and its board, without opening a browser")
+    s.add_argument("--port", type=int, help="port (default from settings, 8765)")
+    s.add_argument("-j", "--concurrency", type=int, help="worker slots (default from settings, 2)")
     s.add_argument("--run", action="store_true", help="start with workers enabled")
     s.add_argument("--auto-approve", action="store_true", help="turn on auto-advance: finished tasks go straight to done")
     args = ap.parse_args()
+    cmd = args.cmd or "start"
+
+    if cmd == "start":
+        app = App()
+        app.resume()
+        settings = config.settings()
+        url = "/" if settings["open_browser"] and not args.no_browser else None
+        serve(app, args.port or settings["port"], open_url=url)
+        return
+    if cmd == "doctor":
+        res = checks.run_all()
+        for i in res["items"]:
+            mark = "ok " if i["ok"] else ("!! " if i["required"] else "-- ")
+            print(f"{mark}{i['name']:<11} {i['detail']}")
+            if not i["ok"] and i.get("fix"):
+                print(f"   fix: {i['fix']}")
+        print("ready" if res["ready"] else "not ready: fix the items marked !!")
+        raise SystemExit(0 if res["ready"] else 1)
 
     board = Board(Path(args.project))
     board.init()
-    if args.cmd == "plan":
+    if cmd == "plan":
         for t in plan(board, args.goal, args.ready):
             print(t["id"], t["status"], t["title"], t["deps"] or "")
-    elif args.cmd == "archive":
+    elif cmd == "archive":
         info = archive.preview(board)
         target = info["remote"] or f"new {'public' if args.public else 'private'} repo {args.repo or info['default_repo']}"
         print(f"{info['total']} file(s) to archive -> {target}")
@@ -46,20 +78,17 @@ def main():
         if not args.yes and input("Continue? [y/N] ").strip().lower() != "y":
             raise SystemExit("cancelled")
         print(archive.archive(board, args.repo, "public" if args.public else "private")["url"])
-    elif args.cmd == "list":
+    elif cmd == "list":
         for t in board.list():
             print(f"{t['id']}  {t['status']:<8} {t['title']}  {t['deps'] or ''}")
-    elif args.cmd == "add":
+    elif cmd == "add":
         print(board.create(args.title, args.description)["id"])
-    elif args.cmd == "serve":
+    elif cmd == "serve":
         if args.auto_approve:
-            board.set_settings(auto_advance=True)  # saved in .board/settings.json; the header toggle changes it back
-        runner = Runner(board, args.concurrency)
-        runner.enabled = args.run
-        advisor = Advisor(board, runner)
-        runner.on_blocked = lambda tid: threading.Thread(target=advisor.draft_answer, args=(tid,), daemon=True).start()
-        runner.start()
-        advisor.start_monitor()
-        serve(board, runner, advisor, args.port)
-    elif args.cmd == "init":
+            board.set_settings(auto_advance=True)  # saved in the board; the header toggle changes it back
+        app = App()
+        pid = app.add_existing(str(board.root))
+        app.start(pid, run=args.run, concurrency=args.concurrency)
+        serve(app, args.port or config.settings()["port"])
+    elif cmd == "init":
         print(f"initialised {board.dir}")

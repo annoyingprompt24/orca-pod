@@ -4,17 +4,37 @@ A small multi-agent kanban for [Claude Code](https://claude.com/claude-code). On
 into tasks; worker agents (`claude -p` subprocesses) execute them in parallel. A local web board shows
 progress and is where a human approves work. Pure Python standard library, no dependencies.
 
-Requirements: Python 3.10+, the `claude` CLI on `PATH` and logged in, `git` (optional, enables parallel work).
+Works on Windows, macOS and Linux. Requirements: Python 3.10+, [Claude Code](https://claude.com/claude-code)
+(`claude`) logged in with your subscription or an API key, and `git` (optional, enables parallel work).
+Tailscale is only needed to share boards with other people (coming; see [docs/multi-user.md](docs/multi-user.md)).
 
-## Quick start
+## Install and start
 
-    cd /path/to/orch
-    python -m orch -C /path/to/your/project serve --run      # board at http://127.0.0.1:8765
+    pipx install /path/to/orch        # or: pip install --user /path/to/orch   (any OS)
+    orch                              # opens the project overview in your browser
 
-Optional wrapper so `orch` works from anywhere (`~/.local/bin/orch`):
+Without installing: `python -m orch` from this folder. On the first start a setup wizard asks your name,
+checks Claude Code, git and Tailscale (with the install command for your OS for anything missing), and sets
+defaults. `orch doctor` runs the same checks in a terminal.
 
-    #!/bin/sh
-    PYTHONPATH="/path/to/orch${PYTHONPATH:+:$PYTHONPATH}" exec python -m orch "$@"
+## Project overview
+
+The overview (`http://127.0.0.1:8765/`, also reached by clicking **Orch Board** on any board) lists every project
+on this computer: **Running · offline (local)**, **Paused** (on disk, not running) or **Folder missing**. From there:
+
+- **+ New project**: name, folder (default *Documents/Orch Projects*), an optional first scope, and a git repo
+  with an initial commit so agents can work in parallel. It starts and opens the board.
+- **Add existing folder**: any folder; a board is created in `.board/` if it has none.
+- **Start…** asks how to run it: *Offline (local)* now, *Online, hosted by me* once sharing lands.
+- **Join board** (6-digit code from the host) and online hosting arrive with board sharing.
+- **Settings**: your name, where new projects go, agents per project, whether agents start automatically, and
+  the tool checks.
+
+Projects that were running when orch closed start again next time. Settings and the project list live in
+`~/.config/orch` (Linux), `~/Library/Application Support/orch` (macOS) or `%APPDATA%\orch` (Windows);
+set `ORCH_HOME` to use another folder.
+
+To start one project straight from a terminal (no browser): `orch -C /path/to/project serve --run`.
 
 Then, in the board:
 
@@ -184,18 +204,28 @@ push those with normal git if you want them in the cloud too.
 
 ## CLI
 
+    orch [start] [--port N] [--no-browser]          project overview (default command)
+    orch doctor                                     check Claude Code, git and Tailscale
     orch -C <project> init                          create .board/
     orch -C <project> plan "goal" [--ready]         planner fills the backlog (--ready skips approval)
     orch -C <project> add "title" -d "description"  add a task by hand (lands in backlog)
     orch -C <project> list                          print tasks
     orch -C <project> archive [--repo NAME] [--public] [-y]   commit the board and push it to GitHub
-    orch -C <project> serve [--port 8765] [-j 2] [--run] [--auto-approve]
+    orch -C <project> serve [--port 8765] [-j 2] [--run] [--auto-approve]   start one project
 
 `-C` defaults to the current directory. If the port is taken the server uses the next free one and prints the URL.
+`serve` adds the project to the overview list.
 
 ## HTTP API (for scripts and agents)
 
-The server listens on `127.0.0.1` only. Bodies and responses are JSON.
+The server listens on `127.0.0.1` only. Bodies and responses are JSON. Project endpoints below are under
+`/p/<project-id>` (the id is in `.board/project.json` and in the board's URL), e.g. `/p/<id>/api/state`.
+Requests that change something must send `Content-Type: application/json`; requests from other websites
+(another `Origin` or `Host`) are refused, so pages open in your browser cannot drive your agents.
+
+App endpoints: `GET /api/app/overview`, `GET /api/app/checks`, `POST /api/app/settings`,
+`POST /api/app/projects` `{name, parent?, git?, scope?, start?}`, `POST /api/app/projects/add` `{path}`,
+`POST /api/app/projects/<id>/start|stop|forget|open`.
 
 | Method & path                   | Body / query                                              | Effect                          |
 |---------------------------------|-----------------------------------------------------------|---------------------------------|
@@ -228,8 +258,9 @@ are picked up the next time orch starts (journaled as `<you> (file edit)`); a ru
 
 Example – add a task and approve it:
 
-    curl -X POST localhost:8765/api/tasks -d '{"title":"Add tests","description":"Cover auth.py"}'
-    curl -X PATCH localhost:8765/api/tasks/T-003 -d '{"status":"ready"}'
+    P=localhost:8765/p/$(python -c "import json;print(json.load(open('.board/project.json'))['id'])")
+    curl -X POST $P/api/tasks -H 'Content-Type: application/json' -d '{"title":"Add tests","description":"Cover auth.py"}'
+    curl -X PATCH $P/api/tasks/T-003 -H 'Content-Type: application/json' -d '{"status":"ready"}'
 
 ## Restarts and shutdown
 
@@ -258,6 +289,9 @@ worktrees appear in the Source Control view.
     orch/runner.py     planner, worker loop, claude subprocess handling
     orch/advisor.py    advisor chat, worker-question drafts, attention nudges
     orch/archive.py    board backup to a GitHub repo
-    orch/server.py     HTTP API and static page server
+    orch/app.py        projects on this machine; starts/stops each one's workers and advisor
+    orch/config.py     per-user settings and project list (platform config folder)
+    orch/checks.py     setup checks for Claude Code, git, Tailscale, Python
+    orch/server.py     HTTP API and static page server (overview at /, boards at /p/<id>/)
     orch/cli.py        command line entry point
-    orch/static/       single-page kanban UI
+    orch/static/       home.html (overview, setup wizard, settings) and index.html (kanban board)
