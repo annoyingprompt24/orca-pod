@@ -51,8 +51,9 @@ def main():
         app = App()
         app.resume()
         settings = config.settings()
-        url = "/" if settings["open_browser"] and not args.no_browser else None
-        serve(app, args.port or settings["port"], open_url=url)
+        # plain `orch` has no subcommand, so start's options may be absent
+        url = "/" if settings["open_browser"] and not getattr(args, "no_browser", False) else None
+        serve(app, getattr(args, "port", None) or settings["port"], open_url=url)
         return
     if cmd == "doctor":
         res = checks.run_all()
