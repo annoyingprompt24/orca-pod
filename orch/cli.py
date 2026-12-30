@@ -15,7 +15,16 @@ def _utf8():
     """Windows: rerun in UTF-8 mode so scope, logs and task text are read and written as UTF-8 everywhere."""
     if sys.platform == "win32" and not sys.flags.utf8_mode and not os.environ.get("ORCH_NO_UTF8_RELAUNCH"):
         env = {**os.environ, "ORCH_NO_UTF8_RELAUNCH": "1"}
-        raise SystemExit(subprocess.call([sys.executable, "-X", "utf8", "-m", "orch", *sys.argv[1:]], env=env))
+        argv = list(getattr(sys, "orig_argv", [])) or [sys.executable, "-m", "orch", *sys.argv[1:]]
+        raise SystemExit(subprocess.call([sys.executable, "-X", "utf8", *argv[1:]], env=env))
+
+
+def _restart_port() -> int:
+    """After an update orch restarts on the port it had (set by server.restart)."""
+    try:
+        return int(os.environ.pop("ORCH_PORT", "0"))
+    except ValueError:
+        return 0
 
 
 def main():
@@ -27,6 +36,8 @@ def main():
     st.add_argument("--port", type=int, help="port (default from settings, 8765)")
     st.add_argument("--no-browser", action="store_true", help="do not open a browser")
     sub.add_parser("doctor", help="check that Claude Code, git and Tailscale are set up")
+    sub.add_parser("version", help="print the version and check for updates")
+    sub.add_parser("update", help="install the latest release (installed copies) and exit")
     sub.add_parser("init", help="create .board/ in the project")
     p = sub.add_parser("plan", help="have the planner agent fill the backlog")
     p.add_argument("goal")
@@ -52,8 +63,9 @@ def main():
         app.resume()
         settings = config.settings()
         # plain `orch` has no subcommand, so start's options may be absent
-        url = "/" if settings["open_browser"] and not getattr(args, "no_browser", False) else None
-        serve(app, getattr(args, "port", None) or settings["port"], open_url=url)
+        restarted = os.environ.pop("ORCH_RESTARTED", "")  # after an update the open page reconnects by itself
+        url = "/" if settings["open_browser"] and not getattr(args, "no_browser", False) and not restarted else None
+        serve(app, getattr(args, "port", None) or _restart_port() or settings["port"], open_url=url)
         return
     if cmd == "doctor":
         res = checks.run_all()
@@ -64,6 +76,25 @@ def main():
                 print(f"   fix: {i['fix']}")
         print("ready" if res["ready"] else "not ready: fix the items marked !!")
         raise SystemExit(0 if res["ready"] else 1)
+
+    if cmd == "version":
+        from . import __version__, updater
+        st = updater.status(force=True)
+        print(f"orch {__version__} ({st['kind']})")
+        if st.get("error"):
+            print(f"update check failed: {st['error']}")
+        elif st.get("available"):
+            print(f"orch {st['latest']} is available. {st['how']}")
+        elif st["repo"]:
+            print("up to date")
+        return
+    if cmd == "update":
+        from . import updater
+        try:
+            print(f"updated to {updater.apply()}; restart orch to use it")
+        except updater.UpdateError as e:
+            raise SystemExit(str(e))
+        return
 
     board = Board(Path(args.project))
     board.init()
@@ -90,6 +121,6 @@ def main():
         app = App()
         pid = app.add_existing(str(board.root))
         app.start(pid, run=args.run, concurrency=args.concurrency)
-        serve(app, args.port or config.settings()["port"])
+        serve(app, args.port or _restart_port() or config.settings()["port"])
     elif cmd == "init":
         print(f"initialised {board.dir}")

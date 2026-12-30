@@ -59,8 +59,10 @@ Tailscale account (node sharing), which works across tailnets.
 - **Now**: pure Python standard library; runs on Windows, macOS and Linux (`pipx install`, or `python -m orch`).
   Platform config folders, file locking (`fcntl` / `msvcrt`), `claude.exe`/`.cmd` resolution, opening folders and
   UTF-8 on Windows are handled.
-- **Planned**: one-file downloads per OS built by GitHub Actions (PyInstaller, plus the tsnet helper), so a new
-  user installs Claude Code, downloads orch, runs it, and the wizard does the rest.
+- ✅ **Distribution and updates**: GitHub Releases built by Actions from version tags; one-line per-user installers
+  (`install.sh`, `install.ps1`); in-app updater with SHA256 check, versioned installs, restart and rollback.
+- **Later**: bundle the tsnet helper in releases, and optionally one-file executables (PyInstaller) so Python is
+  not needed.
 
 Projects are found two ways: a local registry (`~/.config/orch/projects.json`, project id → path) and the tailnet
 (orch asks each peer in `tailscale status --json` for `GET /api/hello` on the orch port).

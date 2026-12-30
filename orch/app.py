@@ -140,6 +140,15 @@ class App:
     def __init__(self):
         self.running: dict[str, Project] = {}
         self._lock = threading.Lock()
+        self.server = None      # the HTTP server, set by serve()
+        self.restart = False    # serve() restarts orch after shutting down (used after an update)
+
+    def request_restart(self):
+        self.restart = True
+        threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+    def agents_running(self) -> int:
+        return sum(len(p.runner.active) for p in self.running.values())
 
     def get(self, pid: str) -> Project:
         if pid not in self.running:

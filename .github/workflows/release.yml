@@ -1,0 +1,36 @@
+# Publishes a release when a version tag is pushed:  git tag v0.4.0 && git push origin v0.4.0
+# The tag must match orch/__init__.py's __version__. Assets: orch-<version>.zip and SHA256SUMS, which the
+# installers and the in-app updater download and verify.
+name: release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the tag matches the code
+        run: |
+          V=$(python -c "import orch; print(orch.__version__)")
+          test "v$V" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but orch.__version__ is $V"; exit 1; }
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+      - name: Smoke test
+        run: |
+          python -m compileall -q orch launcher.py
+          python -c "import orch.cli, orch.server, orch.updater"
+          ORCH_HOME=$(mktemp -d) python -m orch doctor || true
+      - name: Build
+        run: |
+          mkdir dist
+          zip -qr "dist/orch-$VERSION.zip" orch launcher.py README.md docs -x '*__pycache__*' '*.pyc'
+          (cd dist && sha256sum "orch-$VERSION.zip" > SHA256SUMS)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "orch $VERSION" --generate-notes

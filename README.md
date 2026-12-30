@@ -10,12 +10,45 @@ Tailscale is only needed to share boards with other people (coming; see [docs/mu
 
 ## Install and start
 
-    pipx install /path/to/orch        # or: pip install --user /path/to/orch   (any OS)
+Install [Claude Code](https://claude.com/claude-code) and Python 3.10+, then:
+
+    # macOS / Linux
+    curl -fsSL https://raw.githubusercontent.com/OWNER/orch/main/install.sh | sh
+    # Windows (PowerShell)
+    irm https://raw.githubusercontent.com/OWNER/orch/main/install.ps1 | iex
+
     orch                              # opens the project overview in your browser
 
-Without installing: `python -m orch` from this folder. On the first start a setup wizard asks your name,
+The installer needs no admin rights: it puts the latest release in a per-user folder (`~/.local/share/orch/app`,
+`~/Library/Application Support/orch/app` or `%LOCALAPPDATA%\orch\app`) and adds an `orch` command.
+Other ways: `pipx install git+https://github.com/OWNER/orch`, or run `python -m orch` from a clone.
+
+On the first start a setup wizard asks your name,
 checks Claude Code, git and Tailscale (with the install command for your OS for anything missing), and sets
 defaults. `orch doctor` runs the same checks in a terminal.
+
+## Updates
+
+orch checks GitHub for a new release once a day (turn it off in Settings). When there is one, the overview shows a
+banner with **What's new** (the release notes) and **Update now**, which downloads the release, checks its SHA256,
+installs it next to the current version, and restarts orch on the same port; the page reconnects by itself and
+running projects start again. If agents are running you are asked first, since they are stopped and their tasks
+re-run after the restart. **Settings → Roll back** returns to the previous version (the last three are kept).
+Boards and settings are untouched by updates; older boards are upgraded automatically when opened.
+
+From a terminal: `orch version` (check), `orch update` (install; takes effect on the next start).
+Copies installed with pip/pipx or run from a git clone are told when a new version exists and how to upgrade
+(`pipx upgrade orch` / `git pull`) instead of updating themselves. For a private repo, connect GitHub first:
+the check and download then use your GitHub sign-in.
+
+## Publishing a release (maintainers)
+
+1. Set `UPDATE_REPO = "OWNER/orch"` in `orch/__init__.py` and `OWNER/orch` in `install.sh` / `install.ps1`
+   (once, when the repo is created).
+2. Bump `__version__` in `orch/__init__.py`, commit, then tag and push: `git tag v0.4.0 && git push origin v0.4.0`.
+3. `.github/workflows/release.yml` checks the tag matches the version, runs a smoke test, builds
+   `orch-<version>.zip` (the `orch/` package, `launcher.py`, docs) plus `SHA256SUMS`, and publishes the GitHub
+   release with generated notes. Edit the release text on GitHub to change what **What's new** shows.
 
 ## Project overview
 
@@ -234,6 +267,7 @@ push those with normal git if you want them in the cloud too.
 
     orch [start] [--port N] [--no-browser]          project overview (default command)
     orch doctor                                     check Claude Code, git and Tailscale
+    orch version | orch update                      check for / install a new release
     orch -C <project> init                          create .board/
     orch -C <project> plan "goal" [--ready]         planner fills the backlog (--ready skips approval)
     orch -C <project> add "title" -d "description"  add a task by hand (lands in backlog)
@@ -252,7 +286,8 @@ Requests that change something must send `Content-Type: application/json`; reque
 (another `Origin` or `Host`) are refused, so pages open in your browser cannot drive your agents.
 
 App endpoints: `GET /api/app/overview`, `GET /api/app/checks`, `GET /api/app/github`,
-`POST /api/app/github/login|cancel|logout`, `POST /api/app/settings`,
+`POST /api/app/github/login|cancel|logout`, `GET /api/app/update[?force=1]`,
+`POST /api/app/update/apply|rollback` `{force?}`, `POST /api/app/settings`,
 `POST /api/app/projects` `{name, parent?, git?, scope?, start?}`, `POST /api/app/projects/add` `{path}`,
 `POST /api/app/projects/<id>/start|stop|forget|open`.
 
@@ -330,6 +365,9 @@ worktrees appear in the Source Control view.
     orch/config.py     per-user settings and project list (platform config folder)
     orch/checks.py     setup checks for Claude Code, git, GitHub, Tailscale, Python
     orch/github.py     GitHub via gh: sign-in, publish/clone, fetch/pull, PRs, merge, conflicts
+    orch/updater.py    release check, verified download, versioned install, rollback, restart
+    launcher.py        stable entry point for installed copies (runs the version named in app/current)
+    install.sh/.ps1    per-user installers;  .github/workflows/release.yml builds releases from version tags
     orch/server.py     HTTP API and static page server (overview at /, boards at /p/<id>/)
     orch/cli.py        command line entry point
     orch/static/       home.html (overview, setup wizard, settings) and index.html (kanban board)

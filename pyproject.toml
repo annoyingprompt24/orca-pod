@@ -1,6 +1,6 @@
 [project]
 name = "orch"
-version = "0.3.0"
+dynamic = ["version"]
 description = "Tiny multi-agent kanban orchestrator for Claude Code"
 requires-python = ">=3.10"
 dependencies = []
@@ -14,3 +14,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.package-data]
 orch = ["static/*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "orch.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["orch*"]

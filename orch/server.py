@@ -9,7 +9,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import archive, checks, config, github
+from . import __version__, archive, checks, config, github, updater
 from .app import App, Project
 from .store import STATUSES, whoami
 
@@ -82,7 +82,7 @@ def make_handler(app: App):
                 self._send(404, {"error": f"not found: {e}"})
             except (ValueError, TypeError) as e:
                 self._send(400, {"error": str(e)})
-            except github.GitHubError as e:
+            except (github.GitHubError, updater.UpdateError) as e:
                 self._send(502, {"error": str(e)})
             except (RuntimeError, OSError) as e:
                 self._send(500, {"error": str(e)})
@@ -112,11 +112,15 @@ def make_handler(app: App):
                 if p == "/api/app/overview":
                     s = config.settings()
                     return self._send(200, {"projects": app.overview(), "settings": s, "platform": checks.PLATFORM,
+                                            "version": __version__,
                                             "suggested_name": s["name"] or whoami()})
                 if p == "/api/app/checks":
                     return self._send(200, checks.run_all())
                 if p == "/api/app/github":
                     return self._send(200, github.account(refresh=self._query().get("refresh") == "1"))
+                if p == "/api/app/update":
+                    return self._send(200, {**updater.status(force=self._query().get("force") == "1"),
+                                            "agents_running": app.agents_running()})
             elif self.command == "POST":
                 b = self._body()
                 if p == "/api/app/settings":
@@ -128,6 +132,15 @@ def make_handler(app: App):
                     return self._send(200, {})
                 if p == "/api/app/github/logout":
                     return self._send(200, github.logout())
+                if p in ("/api/app/update/apply", "/api/app/update/rollback"):
+                    n = app.agents_running()
+                    if n and not b.get("force"):
+                        raise ValueError(f"{n} agent(s) are running; they will be stopped and their tasks resume "
+                                         "after the restart. Confirm to continue.")
+                    version = updater.apply() if p.endswith("apply") else updater.rollback()
+                    self._send(200, {"version": version, "restarting": True})
+                    app.request_restart()
+                    return
                 if p == "/api/app/projects":
                     pid = app.create(b.get("name", ""), b.get("parent", ""), bool(b.get("git", True)), b.get("scope", ""),
                                      b.get("repo", ""))
@@ -304,11 +317,26 @@ def serve(app: App, port: int, open_url: str | None = None):
     if open_url is not None:
         import webbrowser
         threading.Timer(0.5, webbrowser.open, args=(base + open_url,)).start()
+    app.server = srv
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        pass
+        app.restart = False
     finally:
         print("stopping agents...")
         app.shutdown()
+        srv.server_close()
+    if app.restart:
+        restart(p)
+
+
+def restart(port: int):
+    """Start orch again (the launcher picks up the newly installed version) on the same port."""
+    argv = updater.restart_argv()
+    env = {**os.environ, "ORCH_RESTARTED": "1", "ORCH_PORT": str(port)}  # come back where the browser is
+    print("restarting orch...", flush=True)
+    if os.name == "posix":
+        os.execve(sys.executable, argv, env)
+    subprocess.Popen(argv, env=env)
+    sys.exit(0)

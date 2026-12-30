@@ -16,6 +16,7 @@ DEFAULTS = {
     "start_workers": False,     # start a project's workers as soon as it starts
     "open_browser": True,       # open the overview when `orch start` runs
     "port": 8765,
+    "check_updates": True,      # look for a new orch release once a day
 }
 _lock = threading.Lock()
 

@@ -33,6 +33,9 @@ dialog label{display:block;margin:10px 0 3px;font-size:12px;color:var(--muted)}d
 .opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px;cursor:pointer}
 .opt.off{opacity:.55;cursor:default}.opt input{margin-top:3px}.opt b{display:block}
 .code{font:600 22px ui-monospace,monospace;letter-spacing:.35em;text-align:center}
+#upd{display:none;margin-bottom:14px;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;gap:10px;align-items:center}#upd.on{display:flex}
+#upd b{color:var(--accent)}.ver{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+pre.notes{white-space:pre-wrap;max-height:50vh;overflow:auto;background:var(--bg);padding:10px;border-radius:6px;font-size:13px}
 #who{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}#who img{width:22px;height:22px;border-radius:50%}
 .devcode{font:700 30px ui-monospace,monospace;letter-spacing:.12em;text-align:center;padding:14px;border:1px dashed var(--line);border-radius:8px;margin:12px 0;user-select:all}
 .check .act{margin-top:6px}
@@ -45,6 +48,7 @@ dialog label{display:block;margin:10px 0 3px;font-size:12px;color:var(--muted)}d
   <button id="setBtn">Settings</button>
 </header>
 <main>
+  <div id="upd"><span id="updTxt"></span><span class="sp"></span><button id="updNotes">What's new</button><button id="updGo" class="primary">Update now</button></div>
   <div id="banner"><span id="bannerTxt"></span><span class="sp"></span><button id="fixBtn">Open setup</button></div>
   <div id="grid"></div>
 </main>
@@ -237,17 +241,55 @@ async function settingsDialog(){
     <label>Agents running at once per project (applies when a project starts)</label><select id="s-j">${[1,2,3,4,6,8].map(n=>`<option ${n===s.concurrency?'selected':''}>${n}</option>`).join('')}</select>
     <label class="chk"><input type="checkbox" id="s-run" ${s.start_workers?'checked':''}> Start agents as soon as a project starts</label>
     <label class="chk"><input type="checkbox" id="s-open" ${s.open_browser?'checked':''}> Open this page when orch starts</label>
+    <label>Version</label><div class="ver" id="s-ver">orch ${esc(O.version)}</div>
+    <label class="chk"><input type="checkbox" id="s-upd" ${s.check_updates?'checked':''}> Check for updates once a day</label>
     <label>Tools</label><div id="s-checks" class="m">Checking…</div>
     <p id="err" class="err"></p>
     <div class="row"><button type="button" id="wiz">Run setup again</button><button type="button" id="again">Check again</button><span class="sp"></span>
       <button type="button" id="cancel">Cancel</button><button type="button" id="save" class="primary">Save</button></div>`);
   const fill=async()=>{$('#s-checks').innerHTML='Checking…';$('#s-checks').innerHTML=checksHtml(await getChecks())};fill();
+  const ver=async force=>{const u=await checkUpdate(force)||{};if(!$('#s-ver'))return;
+    $('#s-ver').innerHTML=`orch ${esc(O.version)} · ${u.error?`<span class="err">${esc(u.error)}</span>`:!u.repo?'updates not configured yet':u.available?`<b>${esc(u.latest)} available</b>`:'up to date'}
+      <button type="button" id="s-chk">Check now</button>${u.available?'<button type="button" id="s-go" class="primary">'+(u.can_apply?'Update now':'How to update')+'</button>':''}
+      ${u.previous&&older(u.previous,u.current)?`<button type="button" id="s-back">Roll back to ${esc(u.previous)}</button>`:''}`;
+    $('#s-chk').onclick=()=>ver(true);if($('#s-go'))$('#s-go').onclick=()=>runUpdate(false);if($('#s-back'))$('#s-back').onclick=()=>{if(confirm(`Go back to orch ${u.previous}?`))runUpdate(true)}};
+  ver(false);
   $('#again').onclick=fill;$('#cancel').onclick=close;$('#wiz').onclick=()=>wizard(0);
   $('#save').onclick=async()=>{try{O.settings=await api('/api/app/settings','POST',{name:$('#s-name').value,projects_dir:$('#s-dir').value,
-    concurrency:+$('#s-j').value,start_workers:$('#s-run').checked,open_browser:$('#s-open').checked});close()}catch(e){fail(e)}};
+    concurrency:+$('#s-j').value,start_workers:$('#s-run').checked,open_browser:$('#s-open').checked,check_updates:$('#s-upd').checked});close()}catch(e){fail(e)}};
 }
+// updates
+let U=null;
+const older=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]<y[i]}return false};
+async function checkUpdate(force){
+  try{U=await api('/api/app/update'+(force?'?force=1':''))}catch(e){return null}
+  $('#upd').classList.toggle('on',!!U.available);
+  if(U.available){$('#updTxt').innerHTML=`<b>orch ${esc(U.latest)}</b> is available (you have ${esc(U.current)}).`;
+    $('#updGo').textContent=U.can_apply?'Update now':'How to update'}
+  return U;
+}
+function notesDialog(){
+  open(`<h3>What's new in orch ${esc(U.latest)}</h3><pre class="notes">${esc(U.notes||'No release notes.')}</pre>
+    <p class="m"><a href="${esc(U.url)}" target="_blank" rel="noopener">Release page on GitHub ↗</a></p>
+    <div class="row"><button type="button" id="cancel">Close</button>${U.available?`<button type="button" id="go" class="primary">${U.can_apply?'Update now':'How to update'}</button>`:''}</div>`);
+  $('#cancel').onclick=close;if($('#go'))$('#go').onclick=runUpdate;
+}
+async function runUpdate(rollback){
+  if(!rollback&&!U.can_apply){open(`<h3>Update orch</h3><p>${esc(U.how)}</p><div class="row"><button type="button" id="cancel">Close</button></div>`);$('#cancel').onclick=close;return}
+  const target=rollback?U.previous:U.latest;
+  let force=false;
+  if(U.agents_running){if(!confirm(`${U.agents_running} agent(s) are running. Updating stops them; their tasks go back to ready and run again after the restart. Continue?`))return;force=true}
+  open(`<h3>${rollback?'Rolling back to':'Updating to'} orch ${esc(target)}</h3><p class="m" id="um">Downloading and checking the release…</p>`);
+  try{await api(`/api/app/update/${rollback?'rollback':'apply'}`,'POST',{force})}
+  catch(e){$('#um').innerHTML=`<span class="err">${esc(e.message)}</span>`;$('#form').insertAdjacentHTML('beforeend','<div class="row"><button type="button" id="cancel">Close</button></div>');$('#cancel').onclick=close;return}
+  $('#um').textContent='Installed. Restarting orch…';
+  for(let i=0;i<60;i++){await new Promise(r=>setTimeout(r,1000));
+    try{const o=await api('/api/app/overview');if(o.version===target){location.reload();return}}catch(e){}}
+  $('#um').innerHTML='<span class="err">orch has not come back after a minute. Start it again from a terminal with: orch</span>';
+}
+$('#updNotes').onclick=notesDialog;$('#updGo').onclick=()=>runUpdate(false);
 $('#newBtn').onclick=newProject;$('#addBtn').onclick=addExisting;$('#joinBtn').onclick=joinDialog;
 $('#setBtn').onclick=settingsDialog;$('#fixBtn').onclick=settingsDialog;
 $('#dlg').addEventListener('close',()=>load());
-load().then(()=>getChecks().catch(()=>{}));setInterval(load,3000);
+load().then(()=>getChecks().catch(()=>{})).then(()=>checkUpdate(false));setInterval(load,3000);
 </script></body></html>
