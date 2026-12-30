@@ -167,7 +167,7 @@ class Runner:
         self._pool = ThreadPoolExecutor(max_workers=self.concurrency)
         for t in board.list():  # recover from a crash mid-run
             if t["status"] == "running":
-                board.update(t["id"], by="orch (crash recovery)", status="ready")
+                board.update(t["id"], by="orca-pod (crash recovery)", status="ready")
 
     def start(self):
         threading.Thread(target=self._loop, daemon=True).start()
@@ -201,12 +201,12 @@ class Runner:
             exclude.parent.mkdir(parents=True, exist_ok=True)
             if ".board/" not in (exclude.read_text() if exclude.exists() else ""):
                 with exclude.open("a") as f:
-                    f.write("\n# orch\n.board/\n")
+                    f.write("\n# Orca Pod board (synced separately)\n.board/\n")
             for cmd in (["add", "-A"], ["commit", "-q", "--allow-empty", "-m", "Initial commit"]):
                 r = _git(root, *cmd)
                 if r.returncode:
                     raise RuntimeError((r.stderr or r.stdout).strip())
-            self.board.event("orch", "made initial commit; tasks can now run in parallel worktrees")
+            self.board.event("orca-pod", "made initial commit; tasks can now run in parallel worktrees")
         self.enable_worktrees()
 
     def enable_worktrees(self):

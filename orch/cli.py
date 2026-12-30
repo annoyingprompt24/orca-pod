@@ -20,7 +20,7 @@ def _utf8():
 
 
 def _restart_port() -> int:
-    """After an update orch restarts on the port it had (set by server.restart)."""
+    """After an update Orca Pod restarts on the port it had (set by server.restart)."""
     try:
         return int(os.environ.pop("ORCH_PORT", "0"))
     except ValueError:
@@ -29,7 +29,7 @@ def _restart_port() -> int:
 
 def main():
     _utf8()
-    ap = argparse.ArgumentParser(prog="orch", description="Multi-agent kanban orchestrator for Claude Code")
+    ap = argparse.ArgumentParser(prog="orcapod", description="Orca Pod: a multi-agent kanban for Claude Code")
     ap.add_argument("-C", "--project", default=".", help="project directory (default: cwd)")
     sub = ap.add_subparsers(dest="cmd")
     st = sub.add_parser("start", help="open the project overview (default when no command is given)")
@@ -44,7 +44,7 @@ def main():
     p.add_argument("--ready", action="store_true", help="skip the backlog approval gate")
     sub.add_parser("list", help="print tasks")
     ar = sub.add_parser("archive", help="commit the board and push it to a GitHub repo")
-    ar.add_argument("--repo", default="", help="repo name for first-time creation (default <project>-orch-board)")
+    ar.add_argument("--repo", default="", help="repo name for first-time creation (default <project>-orca-pod-board)")
     ar.add_argument("--public", action="store_true", help="create the repo public (default private)")
     ar.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
     a = sub.add_parser("add", help="add a task by hand")
@@ -62,7 +62,7 @@ def main():
         app = App()
         app.resume()
         settings = config.settings()
-        # plain `orch` has no subcommand, so start's options may be absent
+        # plain `orcapod` has no subcommand, so start's options may be absent
         restarted = os.environ.pop("ORCH_RESTARTED", "")  # after an update the open page reconnects by itself
         url = "/" if settings["open_browser"] and not getattr(args, "no_browser", False) and not restarted else None
         serve(app, getattr(args, "port", None) or _restart_port() or settings["port"], open_url=url)
@@ -80,18 +80,18 @@ def main():
     if cmd == "version":
         from . import __version__, updater
         st = updater.status(force=True)
-        print(f"orch {__version__} ({st['kind']})")
+        print(f"Orca Pod {__version__} ({st['kind']})")
         if st.get("error"):
             print(f"update check failed: {st['error']}")
         elif st.get("available"):
-            print(f"orch {st['latest']} is available. {st['how']}")
+            print(f"Orca Pod {st['latest']} is available. {st['how']}")
         elif st["repo"]:
             print("up to date")
         return
     if cmd == "update":
         from . import updater
         try:
-            print(f"updated to {updater.apply()}; restart orch to use it")
+            print(f"updated to {updater.apply()}; restart Orca Pod to use it")
         except updater.UpdateError as e:
             raise SystemExit(str(e))
         return

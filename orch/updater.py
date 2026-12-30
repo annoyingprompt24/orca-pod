@@ -2,14 +2,14 @@
 
 Installed copies (from install.sh / install.ps1) live in an app folder:
 
-    <app>/launcher.py          stable entry point the `orch` command runs
+    <app>/launcher.py          stable entry point the `orcapod` command runs
     <app>/current              the version to run, e.g. "0.4.0"
     <app>/previous             the version before the last update (for rollback)
     <app>/versions/<version>/  one folder per installed version (orch/ package inside)
 
-An update downloads `orch-<version>.zip` and `SHA256SUMS` from the latest release, checks the hash, unpacks the zip
-into versions/<version>/, points `current` at it and restarts orch. The old version stays on disk, so rollback is
-just pointing `current` back. Running from a git checkout or a pip/pipx install, orch only reports new versions
+An update downloads `orca-pod-<version>.zip` and `SHA256SUMS` from the latest release, checks the hash, unpacks the zip
+into versions/<version>/, points `current` at it and restarts Orca Pod. The old version stays on disk, so rollback is
+just pointing `current` back. Running from a git checkout or a pip/pipx install, it only reports new versions
 and says how to upgrade.
 """
 import hashlib
@@ -67,9 +67,9 @@ def install_kind() -> str:
 
 
 def how_to_update(kind: str) -> str:
-    return {"managed": "Update now installs it and restarts orch.",
+    return {"managed": "Update now installs it and restarts Orca Pod.",
             "source": f"This copy runs from a git checkout ({PKG.parent}). Update with: git pull",
-            "pip": "Installed with pip/pipx. Update with: pipx upgrade orch   (or pip install --upgrade orch)"}[kind]
+            "pip": "Installed with pip/pipx. Update with: pipx upgrade orca-pod   (or pip install --upgrade orca-pod)"}[kind]
 
 
 # fetching
@@ -82,9 +82,16 @@ def _get_json(path: str) -> dict:
     """GitHub API GET. Uses the signed-in gh account when there is one (works for private repos), else HTTPS."""
     if _gh_ok() and "ORCH_UPDATE_API" not in os.environ:
         from . import github
-        return json.loads(github.gh("api", path.lstrip("/"), timeout=20))
+        try:
+            return json.loads(github.gh("api", path.lstrip("/"), timeout=20))
+        except github.GitHubError as e:
+            if "404" in str(e):
+                raise UpdateError(f"no releases found for {repo()} yet") from None
+            raise UpdateError(f"GitHub said: {e}") from None
+        except ValueError:
+            raise UpdateError("GitHub sent a reply that is not JSON") from None
     req = urllib.request.Request(f"{api_base()}{path}", headers={
-        "Accept": "application/vnd.github+json", "User-Agent": "orch-updater"})
+        "Accept": "application/vnd.github+json", "User-Agent": "orca-pod-updater"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.loads(r.read().decode("utf-8"))
@@ -97,7 +104,7 @@ def _get_json(path: str) -> dict:
 
 
 def _download(url: str, dest: Path, tag: str, name: str):
-    req = urllib.request.Request(url, headers={"User-Agent": "orch-updater", "Accept": "application/octet-stream"})
+    req = urllib.request.Request(url, headers={"User-Agent": "orca-pod-updater", "Accept": "application/octet-stream"})
     try:
         with urllib.request.urlopen(req, timeout=120) as r, dest.open("wb") as f:
             shutil.copyfileobj(r, f)
@@ -163,7 +170,7 @@ def _safe_extract(zf: zipfile.ZipFile, dest: Path):
 
 
 def install_zip(zip_path: Path, version: str, app: Path) -> Path:
-    """Unpack a release zip into app/versions/<version>/ and check it is a working orch of that version."""
+    """Unpack a release zip into app/versions/<version>/ and check it is a working Orca Pod of that version."""
     versions = app / "versions"
     versions.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=f".{version}-", dir=versions))
@@ -213,7 +220,7 @@ def _prune(app: Path):
 
 
 def apply() -> str:
-    """Download, verify and install the latest release. Returns the new version; the caller restarts orch."""
+    """Download, verify and install the latest release. Returns the new version; the caller restarts Orca Pod."""
     app = app_dir()
     if not app:
         raise UpdateError(how_to_update(install_kind()))
@@ -224,7 +231,7 @@ def apply() -> str:
         raise UpdateError(f"already up to date ({__version__})")
     version, tag = st["latest"], f"v{st['latest']}"
     cached = json.loads(_cache_file().read_text())
-    assets, zname = cached.get("assets", {}), f"orch-{version}.zip"
+    assets, zname = cached.get("assets", {}), f"orca-pod-{version}.zip"
     if zname not in assets or "SHA256SUMS" not in assets:
         raise UpdateError(f"release {tag} is missing {zname} or SHA256SUMS")
     with tempfile.TemporaryDirectory() as d:

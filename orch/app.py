@@ -1,4 +1,4 @@
-"""The orch app: every project known on this machine, and the ones currently running in this process."""
+"""The Orca Pod app: every project known on this machine, and the ones currently running in this process."""
 import json
 import re
 import subprocess
@@ -19,9 +19,9 @@ SYSTEM_AUTHORS = {"import", "planner", "advisor", "github"}
 
 
 def human(by: str) -> str:
-    """The person behind a journal author, or '' for agents and orch itself."""
+    """The person behind a journal author, or '' for agents and Orca Pod itself."""
     by = by.removesuffix(" (file edit)")
-    if not by or ":" in by or by in SYSTEM_AUTHORS or by.startswith("orch"):
+    if not by or ":" in by or by in SYSTEM_AUTHORS or by.startswith(("orch", "orca-pod")):
         return ""
     return by
 
@@ -141,7 +141,7 @@ class App:
         self.running: dict[str, Project] = {}
         self._lock = threading.Lock()
         self.server = None      # the HTTP server, set by serve()
-        self.restart = False    # serve() restarts orch after shutting down (used after an update)
+        self.restart = False    # serve() restarts Orca Pod after shutting down (used after an update)
 
     def request_restart(self):
         self.restart = True
@@ -205,7 +205,7 @@ class App:
             exclude = root / ".git" / "info" / "exclude"
             exclude.parent.mkdir(parents=True, exist_ok=True)
             with exclude.open("a", encoding="utf-8") as f:
-                f.write("\n# orch\n.board/\n")
+                f.write("\n# Orca Pod board (synced separately)\n.board/\n")
             git = False
         root.mkdir(parents=True, exist_ok=True)
         if git:
@@ -217,7 +217,7 @@ class App:
             exclude = root / ".git" / "info" / "exclude"
             exclude.parent.mkdir(parents=True, exist_ok=True)
             with exclude.open("a", encoding="utf-8") as f:
-                f.write("\n# orch\n.board/\n")
+                f.write("\n# Orca Pod board (synced separately)\n.board/\n")
         board = Board(root)
         board.init()
         project = board.project()
@@ -261,7 +261,7 @@ class App:
         config.forget(pid)
 
     def resume(self):
-        """Start the projects that were running when orch last closed."""
+        """Start the projects that were running when Orca Pod last closed."""
         for pid, e in config.projects().items():
             if e.get("running"):
                 try:

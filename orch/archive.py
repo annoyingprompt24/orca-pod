@@ -56,7 +56,7 @@ def _candidates(board: Board) -> list[str]:
 
 def default_repo_name(board: Board) -> str:
     base = re.sub(r"[^A-Za-z0-9._-]", "-", board.root.name).strip("-.") or "project"
-    return f"{base}-orch-board"[:100]
+    return f"{base}-orca-pod-board"[:100]
 
 
 def preview(board: Board) -> dict:

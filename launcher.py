@@ -1,4 +1,4 @@
-"""Entry point for installed copies of orch. The `orch` command runs this file.
+"""Entry point for installed copies of Orca Pod. The `orcapod` (and `orch`) command runs this file.
 
 It runs the version named in ./current from ./versions/<version>/, so the updater can install a new version next
 to the old one and switch by rewriting one small file. Keep this file tiny and stable: older launchers must be able

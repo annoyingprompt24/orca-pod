@@ -1,5 +1,5 @@
 # Publishes a release when a version tag is pushed:  git tag v0.4.0 && git push origin v0.4.0
-# The tag must match orch/__init__.py's __version__. Assets: orch-<version>.zip and SHA256SUMS, which the
+# The tag must match orch/__init__.py's __version__. Assets: orca-pod-<version>.zip and SHA256SUMS, which the
 # installers and the in-app updater download and verify.
 name: release
 on:
@@ -28,9 +28,9 @@ jobs:
       - name: Build
         run: |
           mkdir dist
-          zip -qr "dist/orch-$VERSION.zip" orch launcher.py README.md docs -x '*__pycache__*' '*.pyc'
-          (cd dist && sha256sum "orch-$VERSION.zip" > SHA256SUMS)
+          zip -qr "dist/orca-pod-$VERSION.zip" orch launcher.py README.md LICENSE docs -x '*__pycache__*' '*.pyc'
+          (cd dist && sha256sum "orca-pod-$VERSION.zip" > SHA256SUMS)
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "orch $VERSION" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Orca Pod $VERSION" --generate-notes

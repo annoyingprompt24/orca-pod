@@ -1,6 +1,6 @@
 """GitHub through the GitHub CLI (`gh`): sign-in, repos, pull requests, merges.
 
-gh keeps each person's token in their OS keychain/credential store, so orch never stores or sees it. Git
+gh keeps each person's token in their OS keychain/credential store, so Orca Pod never stores or sees it. Git
 operations that talk to GitHub pass gh as a one-off credential helper, so the user's global git config is left
 alone. Every push, PR and merge is made under the signed-in user's own GitHub account.
 """
@@ -219,7 +219,7 @@ def commit_task(wt: Path, task: dict) -> bool:
     if not git(wt, "status", "--porcelain", check=False).stdout.strip():
         return False
     git(wt, "add", "-A")
-    msg = f"{task['id']}: {task['title']}\n\n{(task.get('summary') or '').strip()}\n\nOrch-Task: {task['id']}"
+    msg = f"{task['id']}: {task['title']}\n\n{(task.get('summary') or '').strip()}\n\nOrca-Pod-Task: {task['id']}"
     git(wt, "commit", "-q", "-m", msg)
     return True
 
@@ -236,7 +236,7 @@ def open_pr(root: Path, wt: Path, task: dict) -> dict:
         raise ValueError(f"{branch} has no commits that {base} lacks; nothing to propose")
     git(root, "push", "-u", "origin", f"{branch}:{branch}", remote=True)
     body = (f"{task.get('description', '').strip()}\n\n### Agent summary\n{(task.get('summary') or '(none)').strip()}"
-            f"\n\n---\nOpened from the orch board, task {task['id']}.")
+            f"\n\n---\nOpened from the Orca Pod board, task {task['id']}.")
     url = gh("pr", "create", "--draft", "--head", branch, "--base", base, "--title", f"{task['id']}: {task['title']}",
              "--body", body, cwd=root, timeout=90).strip().splitlines()[-1]
     m = re.search(r"/pull/(\d+)", url)

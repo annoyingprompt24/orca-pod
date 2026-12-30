@@ -1,8 +1,10 @@
 """Per-user settings and the list of known projects, stored in the platform's config folder:
-Linux ~/.config/orch, macOS ~/Library/Application Support/orch, Windows %APPDATA%\\orch.
+Linux ~/.config/orca-pod, macOS ~/Library/Application Support/orca-pod, Windows %APPDATA%\\orca-pod.
+Settings from before the rename (an `orch` folder in the same place) are copied over on first run.
 $ORCH_HOME overrides the location (handy for tests and portable installs)."""
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -14,26 +16,47 @@ DEFAULTS = {
     "projects_dir": "",         # where new projects are created
     "concurrency": 2,           # worker slots per project
     "start_workers": False,     # start a project's workers as soon as it starts
-    "open_browser": True,       # open the overview when `orch start` runs
+    "open_browser": True,       # open the overview when `orcapod` starts
     "port": 8765,
-    "check_updates": True,      # look for a new orch release once a day
+    "check_updates": True,      # look for a new release once a day
 }
 _lock = threading.Lock()
+
+
+def _base_dir() -> Path:
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 
 
 def config_dir() -> Path:
     if os.environ.get("ORCH_HOME"):
         return Path(os.environ["ORCH_HOME"])
-    if sys.platform == "win32":
-        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "orch"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "orch"
-    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "orch"
+    new = _base_dir() / "orca-pod"
+    if not new.exists():
+        _migrate(_base_dir() / "orch", new)
+    return new
+
+
+def _migrate(old: Path, new: Path) -> None:
+    """Copy settings and the project list from the pre-rename folder (copy, so an old copy still running keeps working)."""
+    files = [old / n for n in ("settings.json", "projects.json")]
+    if not any(f.is_file() for f in files):
+        return
+    try:
+        new.mkdir(parents=True, exist_ok=True)
+        for f in files:
+            if f.is_file():
+                shutil.copy2(f, new / f.name)
+    except OSError:
+        pass
 
 
 def default_projects_dir() -> Path:
     docs = Path.home() / "Documents"
-    return (docs if docs.is_dir() else Path.home()) / "Orch Projects"
+    return (docs if docs.is_dir() else Path.home()) / "Orca Pod Projects"
 
 
 def _read(name: str) -> dict:

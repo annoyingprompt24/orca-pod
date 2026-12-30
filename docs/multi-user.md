@@ -1,21 +1,21 @@
-# Multi-user orch: design
+# Multi-user Orca Pod: design
 
 Status: **steps 1, 4a and 5 done** (journal + project id; overview, setup wizard, settings, cross-platform;
 GitHub PR workflow and user bar). Sharing the board itself (steps 2, 3, 4b) is next.
 
 ## Goals
 
-- Each person runs their own orch (UI + worker) on their own machine, using their own Claude login or API key.
+- Each person runs their own Orca Pod (UI + worker) on their own machine, using their own Claude login or API key.
 - Boards are synced: everyone sees the same tasks, status, history, scope, branches and commits.
 - Nobody can start, retry or answer tasks on someone else's agent.
 - Board traffic stays inside the tailnet (Tailscale, peer to peer). Code lives on GitHub (private repos), where each
   person pushes, opens PRs and merges with their own account. No credentials are ever sent to another machine.
-- Hosting is built into orch: any member can host a project, and hosting can move between members without
+- Hosting is built into Orca Pod: any member can host a project, and hosting can move between members without
   losing state.
 
 ## User experience
 
-`orch` (or `orch start`) opens the project overview, also reached by clicking **Orch Board** on any board. It has
+`orcapod` (or `orcapod start`) opens the project overview, also reached by clicking **Orca Pod** on any board. It has
 a first-run setup wizard (name → tool checks with per-OS install commands → defaults) and a Settings dialog.
 Statuses (built: running offline, paused, folder missing; the online ones come with sync):
 
@@ -32,11 +32,11 @@ Starting a paused or new project asks: **Host online** (others on the tailnet ca
 
 ### Joining with a 6-digit code
 
-1. Host opens **Share** on a hosted board: orch shows a 6-digit code, valid for 10 minutes.
-2. Joiner clicks **Join board** and types the code. Their orch asks each online peer in `tailscale status --json`
-   (`GET /api/join?code=…` on the orch port) whether it has a pending invite with that code.
+1. Host opens **Share** on a hosted board: Orca Pod shows a 6-digit code, valid for 10 minutes.
+2. Joiner clicks **Join board** and types the code. Their Orca Pod asks each online peer in `tailscale status --json`
+   (`GET /api/join?code=…` on the Orca Pod port) whether it has a pending invite with that code.
 3. The matching host shows "Sam (sam@…) wants to join Simply Lawnbowls · Allow / Deny".
-4. On Allow, the joiner's orch copies the journal and clones the project repo over the tailnet into their
+4. On Allow, the joiner's Orca Pod copies the journal and clones the project repo over the tailnet into their
    projects folder, registers the project under the same id and starts it as a client.
 
 The code only finds the board and asks for consent: the security boundary is the tailnet plus the host's
@@ -48,11 +48,11 @@ Tailscale account (node sharing), which works across tailnets.
 
 ### Including Tailscale
 
-- **Now**: the wizard and `orch doctor` detect Tailscale and show the install command for the OS
+- **Now**: the wizard and `orcapod doctor` detect Tailscale and show the install command for the OS
   (winget / Mac App Store / install script) and `tailscale up`.
-- **Planned (packaging step)**: bundle a small helper built on Tailscale's `tsnet` library, so orch runs its own
-  Tailscale node in user space: no system install, no admin rights, its own node name (`orch-<user>`). Signing in
-  is still one browser link. Orch talks to the helper on localhost; the system Tailscale is used if present.
+- **Planned (packaging step)**: bundle a small helper built on Tailscale's `tsnet` library, so Orca Pod runs its own
+  Tailscale node in user space: no system install, no admin rights, its own node name (`orca-pod-<user>`). Signing in
+  is still one browser link. Orca Pod talks to the helper on localhost; the system Tailscale is used if present.
 
 ### Portability and download
 
@@ -64,8 +64,8 @@ Tailscale account (node sharing), which works across tailnets.
 - **Later**: bundle the tsnet helper in releases, and optionally one-file executables (PyInstaller) so Python is
   not needed.
 
-Projects are found two ways: a local registry (`~/.config/orch/projects.json`, project id → path) and the tailnet
-(orch asks each peer in `tailscale status --json` for `GET /api/hello` on the orch port).
+Projects are found two ways: a local registry (`~/.config/orca-pod/projects.json`, project id → path) and the tailnet
+(Orca Pod asks each peer in `tailscale status --json` for `GET /api/hello` on the Orca Pod port).
 
 ## Model
 
@@ -80,7 +80,7 @@ Projects are found two ways: a local registry (`~/.config/orch/projects.json`, p
   changes (0 = never hosted / local).
 - **Claims**: moving a task backlog → ready claims it (`claimed_by`, `claimed_node`). The host accepts the
   first claim and rejects later ones. Only the claimer's worker runs it. The claim lasts while the claimer's
-  orch renews it (heartbeat); when it stops, the card shows "<name> offline" and the task stays claimed until the
+  Orca Pod renews it (heartbeat); when it stops, the card shows "<name> offline" and the task stays claimed until the
   claimer returns or someone explicitly takes it over (recorded in history).
 
 ## Permissions
@@ -96,7 +96,7 @@ Projects are found two ways: a local registry (`~/.config/orch/projects.json`, p
 | View board, history, live logs, branches          | everyone                                          |
 
 Identity comes from Tailscale: the host looks up each connection's tailnet user (`tailscale whois` / LocalAPI),
-so `by` cannot be forged and there are no tokens. Tailnet ACLs decide who can reach the orch port. Until then,
+so `by` cannot be forged and there are no tokens. Tailnet ACLs decide who can reach the Orca Pod port. Until then,
 `by` is `$ORCH_USER`, git `user.name` or the OS login, and the server ignores any `by` sent in a request.
 
 ## Host handoff and resync
@@ -125,7 +125,7 @@ Decided: **GitHub holds the code, Tailscale carries the board.** (Built: sign-in
 per-task PRs, squash merge with cleanup and pull, conflict hand-back to the agent; see README.)
 
 - Every member clones the project from GitHub; joining a board clones its repo with the joiner's own account.
-- Agents work in local worktrees; orch commits their work to `task/T-nnn` and the claimer opens the PR.
+- Agents work in local worktrees; Orca Pod commits their work to `task/T-nnn` and the claimer opens the PR.
   Review = PR review; merging stays a human click, and GitHub repo permissions decide who may merge.
 - Because the repo is always online, host handoff never strands branches on a laptop, and the
   "git over the tailnet" step is dropped.
@@ -144,7 +144,7 @@ per-task PRs, squash merge with cleanup and pull, conflict hand-back to the agen
 1. ✅ Journal + project id + `by` on every change + task history in the UI (`/api/journal`, `/api/tasks/T/history`).
 2. Sync protocol: host mode (sequencer, `/api/propose`, long-poll `/api/journal`), client mode, offline queue.
 3. Claims + heartbeats + per-user workers + permission checks; Tailscale identity.
-4. ✅ (a) Overview (`orch start`), setup wizard, settings, project registry, offline/host prompt, cross-platform.
+4. ✅ (a) Overview (`orcapod start`), setup wizard, settings, project registry, offline/host prompt, cross-platform.
    (b) Tailnet discovery, join by code, host online, take-over and resync.
 5. ✅ GitHub: connect, publish/clone, PR per task with status on cards, merge + pull, conflicts. (Replaces git over
    the tailnet.) ✅ Online user bar (local presence + past contributors; remote members appear with sync).

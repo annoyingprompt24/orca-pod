@@ -1,8 +1,10 @@
-# orch
+<p align="center"><img src="orch/static/logo.svg" width="88" alt="Orca Pod logo"></p>
+<h1 align="center">Orca Pod</h1>
+<p align="center">A collaborative kanban where a pod of <a href="https://claude.com/claude-code">Claude Code</a> agents does the work.</p>
 
-A small multi-agent kanban for [Claude Code](https://claude.com/claude-code). One planner agent breaks a goal
-into tasks; worker agents (`claude -p` subprocesses) execute them in parallel. A local web board shows
-progress and is where a human approves work. Pure Python standard library, no dependencies.
+One planner agent breaks a goal into tasks, and worker agents (`claude -p` subprocesses) run them in parallel,
+each on its own git branch. A local web board shows progress, and it is where a person approves the work, opens
+pull requests and merges. Pure Python standard library, no dependencies. MIT licensed.
 
 Works on Windows, macOS and Linux. Requirements: Python 3.10+, [Claude Code](https://claude.com/claude-code)
 (`claude`) logged in with your subscription or an API key, and `git` (optional, enables parallel work).
@@ -13,49 +15,47 @@ Tailscale is only needed to share boards with other people (coming; see [docs/mu
 Install [Claude Code](https://claude.com/claude-code) and Python 3.10+, then:
 
     # macOS / Linux
-    curl -fsSL https://raw.githubusercontent.com/OWNER/orch/main/install.sh | sh
+    curl -fsSL https://raw.githubusercontent.com/annoyingprompt24/orca-pod/main/install.sh | sh
     # Windows (PowerShell)
-    irm https://raw.githubusercontent.com/OWNER/orch/main/install.ps1 | iex
+    irm https://raw.githubusercontent.com/annoyingprompt24/orca-pod/main/install.ps1 | iex
 
-    orch                              # opens the project overview in your browser
+    orcapod                # opens the project overview in your browser
 
-The installer needs no admin rights: it puts the latest release in a per-user folder (`~/.local/share/orch/app`,
-`~/Library/Application Support/orch/app` or `%LOCALAPPDATA%\orch\app`) and adds an `orch` command.
-Other ways: `pipx install git+https://github.com/OWNER/orch`, or run `python -m orch` from a clone.
+The installer needs no admin rights: it puts the latest release in a per-user folder (`~/.local/share/orca-pod/app`,
+`~/Library/Application Support/orca-pod/app` or `%LOCALAPPDATA%\orca-pod\app`) and adds an `orcapod` command (and the short alias `orch`).
+Other ways: `pipx install git+https://github.com/annoyingprompt24/orca-pod`, or run `python -m orch` from a clone.
 
 On the first start a setup wizard asks your name,
 checks Claude Code, git and Tailscale (with the install command for your OS for anything missing), and sets
-defaults. `orch doctor` runs the same checks in a terminal.
+defaults. `orcapod doctor` runs the same checks in a terminal.
 
 ## Updates
 
-orch checks GitHub for a new release once a day (turn it off in Settings). When there is one, the overview shows a
+Orca Pod checks GitHub for a new release once a day (turn it off in Settings). When there is one, the overview shows a
 banner with **What's new** (the release notes) and **Update now**, which downloads the release, checks its SHA256,
-installs it next to the current version, and restarts orch on the same port; the page reconnects by itself and
+installs it next to the current version, and restarts Orca Pod on the same port; the page reconnects by itself and
 running projects start again. If agents are running you are asked first, since they are stopped and their tasks
 re-run after the restart. **Settings → Roll back** returns to the previous version (the last three are kept).
 Boards and settings are untouched by updates; older boards are upgraded automatically when opened.
 
-From a terminal: `orch version` (check), `orch update` (install; takes effect on the next start).
+From a terminal: `orcapod version` (check), `orcapod update` (install; takes effect on the next start).
 Copies installed with pip/pipx or run from a git clone are told when a new version exists and how to upgrade
-(`pipx upgrade orch` / `git pull`) instead of updating themselves. For a private repo, connect GitHub first:
+(`pipx upgrade orca-pod` / `git pull`) instead of updating themselves. For a private repo, connect GitHub first:
 the check and download then use your GitHub sign-in.
 
 ## Publishing a release (maintainers)
 
-1. Set `UPDATE_REPO = "OWNER/orch"` in `orch/__init__.py` and `OWNER/orch` in `install.sh` / `install.ps1`
-   (once, when the repo is created).
-2. Bump `__version__` in `orch/__init__.py`, commit, then tag and push: `git tag v0.4.0 && git push origin v0.4.0`.
-3. `.github/workflows/release.yml` checks the tag matches the version, runs a smoke test, builds
-   `orch-<version>.zip` (the `orch/` package, `launcher.py`, docs) plus `SHA256SUMS`, and publishes the GitHub
+1. Bump `__version__` in `orch/__init__.py`, commit, then tag and push: `git tag v0.4.0 && git push origin v0.4.0`.
+2. `.github/workflows/release.yml` checks the tag matches the version, runs a smoke test, builds
+   `orca-pod-<version>.zip` (the `orch/` package, `launcher.py`, README, LICENSE, docs) plus `SHA256SUMS`, and publishes the GitHub
    release with generated notes. Edit the release text on GitHub to change what **What's new** shows.
 
 ## Project overview
 
-The overview (`http://127.0.0.1:8765/`, also reached by clicking **Orch Board** on any board) lists every project
+The overview (`http://127.0.0.1:8765/`, also reached by clicking **Orca Pod** on any board) lists every project
 on this computer: **Running · offline (local)**, **Paused** (on disk, not running) or **Folder missing**. From there:
 
-- **+ New project**: name, folder (default *Documents/Orch Projects*), an optional first scope, and a git repo
+- **New project**: name, folder (default *Documents/Orca Pod Projects*), an optional first scope, and a git repo
   with an initial commit so agents can work in parallel. It starts and opens the board.
 - **Add existing folder**: any folder; a board is created in `.board/` if it has none.
 - **Start…** asks how to run it: *Offline (local)* now, *Online, hosted by me* once sharing lands.
@@ -63,11 +63,11 @@ on this computer: **Running · offline (local)**, **Paused** (on disk, not runni
 - **Settings**: your name, where new projects go, agents per project, whether agents start automatically, and
   the tool checks.
 
-Projects that were running when orch closed start again next time. Settings and the project list live in
-`~/.config/orch` (Linux), `~/Library/Application Support/orch` (macOS) or `%APPDATA%\orch` (Windows);
+Projects that were running when Orca Pod closed start again next time. Settings and the project list live in
+`~/.config/orca-pod` (Linux), `~/Library/Application Support/orca-pod` (macOS) or `%APPDATA%\orca-pod` (Windows);
 set `ORCH_HOME` to use another folder.
 
-To start one project straight from a terminal (no browser): `orch -C /path/to/project serve --run`.
+To start one project straight from a terminal (no browser): `orcapod -C /path/to/project serve --run`.
 
 Then, in the board:
 
@@ -173,15 +173,15 @@ button. It lists the files first (and warns about likely secrets such as `.env` 
 if needed, `git add -A` and `git commit`. The board's own `.board/` folder is excluded through
 `.git/info/exclude`, so your `.gitignore` is not modified. Parallelism switches on immediately, no restart.
 The button refuses while an agent is running, since agents edit the shared folder until a commit exists. When an agent
-finishes, orch commits whatever it left uncommitted to the task's branch (`T-nnn: <title>`, with the summary).
+finishes, Orca Pod commits whatever it left uncommitted to the task's branch (`T-nnn: <title>`, with the summary).
 Plain **Approve** does not merge; use the GitHub pull request flow below, or merge the branch yourself.
 
 ## GitHub: publish, pull requests, merge
 
 GitHub is optional and goes through the GitHub CLI (`gh`), which keeps your token in the OS credential store;
-orch never stores it. **Connect GitHub** (overview header, Settings or the setup wizard) shows a one-time code,
+Orca Pod never stores it. **Connect GitHub** (overview header, Settings or the setup wizard) shows a one-time code,
 opens github.com/login/device, and waits for you to approve. Pushes, pull requests and merges are then made under
-your own account. Your global git config is not changed (orch passes gh as a one-off credential helper).
+your own account. Your global git config is not changed (Orca Pod passes gh as a one-off credential helper).
 
 - **Clone** a repo when creating a project (*Or clone from GitHub*), or **Publish** an existing project from the
   board's **GitHub** button (creates a private repo by default and pushes main). The same dialog shows how main
@@ -260,20 +260,20 @@ Agent logs and artifacts can contain sensitive text, so keep the repo private un
 50 MB are refused (GitHub's hard limit is 100 MB).
 
 To use the board on another machine: `git clone <repo-url> <project>/.board`, then
-`orch -C <project> serve`. Task branches (`task/T-nnn`) belong to the project repo and are not part of the archive;
+`orcapod -C <project> serve`. Task branches (`task/T-nnn`) belong to the project repo and are not part of the archive;
 push those with normal git if you want them in the cloud too.
 
 ## CLI
 
-    orch [start] [--port N] [--no-browser]          project overview (default command)
-    orch doctor                                     check Claude Code, git and Tailscale
-    orch version | orch update                      check for / install a new release
-    orch -C <project> init                          create .board/
-    orch -C <project> plan "goal" [--ready]         planner fills the backlog (--ready skips approval)
-    orch -C <project> add "title" -d "description"  add a task by hand (lands in backlog)
-    orch -C <project> list                          print tasks
-    orch -C <project> archive [--repo NAME] [--public] [-y]   commit the board and push it to GitHub
-    orch -C <project> serve [--port 8765] [-j 2] [--run] [--auto-approve]   start one project
+    orcapod [start] [--port N] [--no-browser]       project overview (default command)
+    orcapod doctor                                  check Claude Code, git and Tailscale
+    orcapod version | orcapod update                check for / install a new release
+    orcapod -C <project> init                       create .board/
+    orcapod -C <project> plan "goal" [--ready]      planner fills the backlog (--ready skips approval)
+    orcapod -C <project> add "title" -d "description"  add a task by hand (lands in backlog)
+    orcapod -C <project> list                       print tasks
+    orcapod -C <project> archive [--repo NAME] [--public] [-y]   commit the board and push it to GitHub
+    orcapod -C <project> serve [--port 8765] [-j 2] [--run] [--auto-approve]   start one project
 
 `-C` defaults to the current directory. If the port is taken the server uses the next free one and prints the URL.
 `serve` adds the project to the overview list.
@@ -326,7 +326,7 @@ App endpoints: `GET /api/app/overview`, `GET /api/app/checks`, `GET /api/app/git
 | `POST /api/tasks/T-nnn/resolve` | –                                                         | merge main into the branch, or send conflicts to the agent |
 
 Prefer the API or CLI over editing `tasks/*.json` or `scope.md` by hand. Reading them is always safe. Hand edits
-are picked up the next time orch starts (journaled as `<you> (file edit)`); a running server may overwrite them first.
+are picked up the next time Orca Pod starts (journaled as `<you> (file edit)`); a running server may overwrite them first.
 
 Example – add a task and approve it:
 
@@ -343,7 +343,7 @@ writes nothing; plan again.
 
 ## Using it from VS Code
 
-Run `orch -C <project> serve --run` (or a VS Code task with `${workspaceFolder}`), then open
+Run `orcapod -C <project> serve --run` (or a VS Code task with `${workspaceFolder}`), then open
 *Simple Browser: Show* with the printed URL to keep the board beside your code. Task branches and
 worktrees appear in the Source Control view.
 
@@ -356,6 +356,8 @@ worktrees appear in the Source Control view.
 - Nothing is pushed or merged automatically: pushes, PRs and merges happen only when you click them.
 
 ## Layout of this repo
+
+The Python package is still called `orch` (the original working name), so `python -m orch` works from a clone.
 
     orch/store.py      journal, file-backed task views and event feed
     orch/runner.py     planner, worker loop, claude subprocess handling
@@ -371,3 +373,7 @@ worktrees appear in the Source Control view.
     orch/server.py     HTTP API and static page server (overview at /, boards at /p/<id>/)
     orch/cli.py        command line entry point
     orch/static/       home.html (overview, setup wizard, settings) and index.html (kanban board)
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -100,6 +100,11 @@ def make_handler(app: App):
                     return self._project(app.get(m.group(1)), rest)
             elif path == "/" and self.command == "GET":
                 return self._send(200, (STATIC / "home.html").read_bytes(), "text/html; charset=utf-8")
+            elif path.startswith("/static/") and self.command == "GET":
+                m = re.match(r"^/static/([a-z0-9_-]+\.(css|js|svg))$", path)
+                if m and (STATIC / m.group(1)).is_file():
+                    kind = {"css": "text/css", "js": "text/javascript", "svg": "image/svg+xml"}[m.group(2)]
+                    return self._send(200, (STATIC / m.group(1)).read_bytes(), f"{kind}; charset=utf-8")
             elif path.startswith("/api/app/"):
                 return self._app(path)
             self._send(404, {"error": "not found"})
@@ -302,7 +307,7 @@ def make_handler(app: App):
 
 def serve(app: App, port: int, open_url: str | None = None):
     handler = make_handler(app)
-    for p in range(port, port + 20):  # another orch may already hold the port
+    for p in range(port, port + 20):  # another copy may already hold the port
         try:
             srv = ThreadingHTTPServer(("127.0.0.1", p), handler)
             break
@@ -311,7 +316,7 @@ def serve(app: App, port: int, open_url: str | None = None):
     else:
         raise SystemExit(f"no free port in {port}-{port + 19}")
     base = f"http://127.0.0.1:{p}"
-    print(f"orch at {base}/", flush=True)
+    print(f"Orca Pod at {base}/", flush=True)
     for pid in app.running:
         print(f"  {app.running[pid].board.project()['name']}: {base}/p/{pid}/", flush=True)
     if open_url is not None:
@@ -332,10 +337,10 @@ def serve(app: App, port: int, open_url: str | None = None):
 
 
 def restart(port: int):
-    """Start orch again (the launcher picks up the newly installed version) on the same port."""
+    """Start Orca Pod again (the launcher picks up the newly installed version) on the same port."""
     argv = updater.restart_argv()
     env = {**os.environ, "ORCH_RESTARTED": "1", "ORCH_PORT": str(port)}  # come back where the browser is
-    print("restarting orch...", flush=True)
+    print("restarting Orca Pod...", flush=True)
     if os.name == "posix":
         os.execve(sys.executable, argv, env)
     subprocess.Popen(argv, env=env)

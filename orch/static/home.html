@@ -1,55 +1,62 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orch Board</title>
+<title>Orca Pod</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/theme.css">
+<script src="/static/theme.js"></script>
 <style>
-:root{--bg:#f6f7f9;--fg:#1c2025;--card:#fff;--line:#d9dde3;--muted:#6b7280;--accent:#2563eb;--bad:#dc2626;--ok:#16a34a;--warn:#d97706}
-@media(prefers-color-scheme:dark){:root{--bg:#14161a;--fg:#e6e8eb;--card:#1e2127;--line:#323741;--muted:#9099a6;--accent:#60a5fa;--bad:#f87171;--ok:#4ade80;--warn:#fbbf24}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,sans-serif}
-header{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-header h1{font-size:16px;margin:0 8px 0 0}.sp{flex:1}
-button,input,textarea,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
-button{cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button:disabled{opacity:.5;cursor:default}
-main{max-width:1100px;margin:0 auto;padding:16px}
-#banner{display:none;margin-bottom:14px;padding:10px 12px;border:1px solid var(--warn);border-radius:8px;color:var(--warn)}#banner.on{display:flex;gap:10px;align-items:center}
-#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
-.proj{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px}
-.proj.running{border-color:var(--ok)}.proj h3{margin:0;font-size:15px;display:flex;gap:8px;align-items:center}
-.proj h3 a{color:inherit;text-decoration:none}.proj h3 a:hover{color:var(--accent)}
-.path{font:12px ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}
-.pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
-.pill.running{border-color:var(--ok);color:var(--ok)}.pill.missing{border-color:var(--bad);color:var(--bad)}
-.counts{font-size:12px;color:var(--muted)}.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
-.acts button{padding:3px 10px;font-size:13px}
-.empty{text-align:center;color:var(--muted);padding:12vh 16px}.empty h2{color:var(--fg);font-size:18px}
-dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);width:min(620px,94vw);padding:18px}
-dialog::backdrop{background:#0008}dialog h3{margin:0 0 6px}
-dialog label{display:block;margin:10px 0 3px;font-size:12px;color:var(--muted)}dialog input:not([type=checkbox]):not([type=radio]),dialog textarea,dialog select{width:100%}
-.row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;align-items:center}.m{color:var(--muted);font-size:13px}
-.err{color:var(--bad)}.chk{display:flex;gap:6px;align-items:center;margin-top:10px;font-size:13px}.chk input{margin:0}
-.check{display:grid;grid-template-columns:22px 1fr;gap:2px 8px;padding:8px 0;border-bottom:1px solid var(--line)}
-.check .i{font-weight:700}.check .i.ok{color:var(--ok)}.check .i.bad{color:var(--bad)}.check .i.skip{color:var(--warn)}
-.check code{display:block;margin-top:4px;padding:5px 8px;background:var(--bg);border-radius:6px;font-size:12px;overflow-wrap:anywhere;user-select:all}
-.steps{display:flex;gap:6px;margin-bottom:12px}.steps span{flex:1;height:4px;border-radius:2px;background:var(--line)}.steps span.on{background:var(--accent)}
-.opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px;cursor:pointer}
-.opt.off{opacity:.55;cursor:default}.opt input{margin-top:3px}.opt b{display:block}
-.code{font:600 22px ui-monospace,monospace;letter-spacing:.35em;text-align:center}
-#upd{display:none;margin-bottom:14px;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;gap:10px;align-items:center}#upd.on{display:flex}
-#upd b{color:var(--accent)}.ver{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
-pre.notes{white-space:pre-wrap;max-height:50vh;overflow:auto;background:var(--bg);padding:10px;border-radius:6px;font-size:13px}
-#who{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}#who img{width:22px;height:22px;border-radius:50%}
-.devcode{font:700 30px ui-monospace,monospace;letter-spacing:.12em;text-align:center;padding:14px;border:1px dashed var(--line);border-radius:8px;margin:12px 0;user-select:all}
-.check .act{margin-top:6px}
+main{max-width:1120px;margin:0 auto;padding:28px 20px 60px}
+.hero{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.hero h2{margin:0;font-size:24px;font-weight:700;letter-spacing:-.025em}.hero p{margin:4px 0 0}
+#upd,#banner{display:none;margin-bottom:16px;padding:12px 14px;border-radius:12px;gap:10px;align-items:center;flex-wrap:wrap}
+#upd{border:1px solid color-mix(in srgb,var(--accent-text) 30%,var(--line));background:var(--accent-soft)}#upd.on,#banner.on{display:flex}
+#upd b{color:var(--accent-text)}
+#banner{border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);background:color-mix(in srgb,var(--warn) 7%,var(--surface));color:var(--warn)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.proj{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 16px 14px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-sm);transition:border-color .12s,box-shadow .12s,transform .12s}
+.proj:hover{border-color:var(--line-strong);box-shadow:var(--shadow);transform:translateY(-1px)}
+.proj h3{margin:0;font-size:15px;font-weight:650;letter-spacing:-.015em;display:flex;gap:10px;align-items:center}
+.proj h3 a{color:inherit;text-decoration:none}.proj h3 a:hover{color:var(--accent-text)}
+.mono{width:34px;height:34px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;flex:none;background:var(--fg);color:var(--bg);font-size:13px;font-weight:700;letter-spacing:-.02em}
+.proj.paused .mono,.proj.missing .mono{background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
+.path{font:11.5px var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.pill.running{border-color:color-mix(in srgb,var(--ok) 45%,transparent);color:var(--ok);background:color-mix(in srgb,var(--ok) 7%,var(--surface))}
+.pill.running:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.missing{border-color:color-mix(in srgb,var(--bad) 45%,transparent);color:var(--bad)}
+.bar{height:5px;border-radius:999px;background:var(--surface-2);overflow:hidden;border:1px solid var(--line)}.bar i{display:block;height:100%;background:var(--fg);border-radius:999px}
+.counts{font-size:12px;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
+.acts button{height:30px;font-size:12.5px}
+.empty{text-align:center;color:var(--muted);padding:12vh 16px;border:1px dashed var(--line-strong);border-radius:16px;background:var(--surface)}
+.empty img{width:64px;border-radius:16px;box-shadow:var(--shadow);margin-bottom:12px}.empty h2{color:var(--fg);font-size:19px;letter-spacing:-.02em;margin:0 0 6px}
+.check{display:grid;grid-template-columns:24px 1fr;gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.check:last-child{border-bottom:0}
+.check .i{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800}
+.check .i.ok{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}.check .i.bad{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}.check .i.skip{background:var(--surface-2);color:var(--muted)}
+.check code{display:block;margin-top:6px;padding:7px 10px;background:var(--sunken);border:1px solid var(--line);border-radius:8px;font-size:12px;overflow-wrap:anywhere;user-select:all}
+.check .act{margin-top:8px}
+.steps{display:flex;gap:6px;margin-bottom:16px}.steps span{flex:1;height:4px;border-radius:2px;background:var(--line)}.steps span.on{background:var(--accent-text)}
+.welcome{display:flex;gap:14px;align-items:center;margin-bottom:6px}.welcome img{width:48px;border-radius:12px;box-shadow:var(--shadow)}
+.opt{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px;cursor:pointer;transition:border-color .12s,background .12s}
+.opt:has(input:checked){border-color:var(--accent-text);background:var(--accent-soft)}
+.opt.off{opacity:.55;cursor:default}.opt input{margin-top:3px}.opt b{display:block;margin-bottom:2px}
+.code{font:600 22px var(--mono);letter-spacing:.35em;text-align:center}
+#who{display:inline-flex;gap:7px;align-items:center;font-size:12.5px;color:var(--fg-2);margin-right:4px}#who img{width:24px;height:24px;border-radius:50%;border:1px solid var(--line)}
+.devcode{font:700 30px var(--mono);letter-spacing:.14em;text-align:center;padding:18px;border:1px dashed var(--line-strong);border-radius:12px;margin:14px 0;user-select:all;background:var(--sunken)}
+.ver{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+pre.notes{max-height:50vh}
 </style></head><body>
-<header>
-  <h1>Orch Board</h1><span class="sp"></span><span id="who"></span>
+<header class="top">
+  <a class="brand" href="/"><img src="/static/logo.svg" alt="">Orca Pod</a><span class="sp"></span><span id="who"></span>
   <button id="joinBtn">Join board</button>
-  <button id="addBtn">Add existing folder</button>
-  <button id="newBtn" class="primary">+ New project</button>
   <button id="setBtn">Settings</button>
+  <button class="icon theme-btn" aria-label="Theme"></button>
 </header>
 <main>
   <div id="upd"><span id="updTxt"></span><span class="sp"></span><button id="updNotes">What's new</button><button id="updGo" class="primary">Update now</button></div>
   <div id="banner"><span id="bannerTxt"></span><span class="sp"></span><button id="fixBtn">Open setup</button></div>
+  <div class="hero"><div><h2>Projects</h2><p class="m">Boards on this computer. Each runs agents with your own Claude account.</p></div><span class="sp"></span>
+    <button id="addBtn">Add existing folder</button><button id="newBtn" class="primary">New project</button></div>
   <div id="grid"></div>
 </main>
 <dialog id="dlg"><form method="dialog" id="form"></form></dialog>
@@ -76,18 +83,21 @@ async function load(){
   $('#grid').innerHTML=ps.length?ps.map(p=>{
     const counts=p.counts?ORDER.filter(s=>p.counts[s]).map(s=>`${p.counts[s]} ${s}`).join(' · ')||'no tasks yet':'';
     const run=p.status==='running';
+    const total=p.counts?Object.values(p.counts).reduce((a,b)=>a+b,0):0, done=p.counts&&p.counts.done||0;
+    const initials=esc(p.name.split(/[\s_-]+/).filter(Boolean).map(w=>w[0]).join('').slice(0,2).toUpperCase()||'?');
     return `<div class="proj ${p.status}">
-      <h3>${run?`<a href="/p/${p.id}/">${esc(p.name)}</a>`:esc(p.name)}<span class="sp"></span><span class="pill ${p.status}">${STATUS[p.status]}</span></h3>
+      <h3><span class="mono">${initials}</span><span style="min-width:0">${run?`<a href="/p/${p.id}/">${esc(p.name)}</a>`:esc(p.name)}</span><span class="sp"></span><span class="pill ${p.status}">${STATUS[p.status]}</span></h3>
       <div class="path">${esc(p.path)}</div>
-      <div class="counts">${esc(counts)}${run?` · workers ${p.workers?`on (${p.active} running)`:'paused'}`:''}</div>
+      ${total?`<div class="bar" title="${done} of ${total} tasks done"><i style="width:${Math.round(100*done/total)}%"></i></div>`:''}
+      <div class="counts">${esc(counts)}${run?` · agents ${p.workers?`on (${p.active} running)`:'paused'}`:''}</div>
       <div class="acts">
         ${run?`<button class="primary" data-a="board" data-id="${p.id}">Open board</button><button data-a="stop" data-id="${p.id}">Stop</button>`
              :p.status==='paused'?`<button class="primary" data-a="start" data-id="${p.id}">Start…</button>`:''}
         ${p.status!=='missing'?`<button data-a="open" data-id="${p.id}">Open folder</button>`:''}
         <span class="sp"></span><button data-a="forget" data-id="${p.id}" title="Remove from this list (files are kept)">Remove</button>
       </div></div>`}).join('')
-    :`<div class="empty"><h2>No projects yet</h2><p>Create a new project, or add a folder you already have.</p>
-      <p><button class="primary" onclick="newProject()">+ New project</button> <button onclick="addExisting()">Add existing folder</button></p></div>`;
+    :`<div class="empty"><img src="/static/logo.svg" alt=""><h2>Start your first pod</h2><p>Create a project, describe the goal, and let a pod of Claude agents work through it.</p>
+      <p style="margin-top:18px"><button class="primary" onclick="newProject()">New project</button> <button onclick="addExisting()">Add existing folder</button></p></div>`;
 }
 $('#grid').onclick=async e=>{
   const b=e.target.closest('button[data-a]');if(!b)return;
@@ -179,7 +189,7 @@ async function githubLogin(back){
   let f;try{f=await api('/api/app/github/login','POST',{})}catch(e){return msg(e.message,'err')}
   if(f.state==='failed'||!f.code)return msg(f.error||'Could not start sign-in','err');
   open(`<h3>Connect GitHub</h3>
-    <p class="m">Copy this one-time code, then paste it on GitHub and approve <b>GitHub CLI</b>. Orch uses it to push branches, open pull requests and merge, under your own account.</p>
+    <p class="m">Copy this one-time code, then paste it on GitHub and approve <b>GitHub CLI</b>. Orca Pod uses it to push branches, open pull requests and merge, under your own account.</p>
     <div class="devcode">${esc(f.code)}</div>
     <div class="row" style="justify-content:center;margin-top:0"><button type="button" id="go" class="primary">Copy code and open GitHub</button></div>
     <p class="m" id="ghwait" style="text-align:center">Waiting for you to approve on GitHub…</p>
@@ -204,8 +214,8 @@ function banner(){
 async function wizard(step){
   const s=O.settings, bar=`<div class="steps">${[0,1,2].map(i=>`<span class="${i<=step?'on':''}"></span>`).join('')}</div>`;
   if(step===0){
-    open(`${bar}<h3>Welcome to Orch Board</h3>
-      <p class="m">Plan work as tasks on a board, and let Claude agents run them on your computer. Setup takes about a minute.</p>
+    open(`${bar}<div class="welcome"><img src="/static/logo.svg" alt=""><div><h3>Welcome to Orca Pod</h3>
+      <p class="m" style="margin:0">Plan work as tasks on a board, and let a pod of Claude agents run them on your computer. Setup takes about a minute.</p></div></div>
       <label>Your name (shown on every change you make)</label><input id="w-name" value="${esc(s.name||O.suggested_name||'')}">
       <p id="err" class="err"></p>
       <div class="row"><button type="button" id="next" class="primary">Next</button></div>`);
@@ -215,7 +225,7 @@ async function wizard(step){
     open(`${bar}<h3>Check your tools</h3><p class="m">Checking…</p>`);
     const c=await getChecks();
     open(`${bar}<h3>Check your tools</h3>
-      <p class="m">Orch uses Claude Code to run agents, so they work with your own Claude subscription or API key.</p>
+      <p class="m">Orca Pod uses Claude Code to run agents, so they work with your own Claude subscription or API key.</p>
       ${checksHtml(c)}
       ${c.ready?'':'<p class="m">You can finish setup now and fix these later, but agents will not run until the required items are ✓.</p>'}
       <div class="row"><button type="button" id="back">Back</button><span class="sp"></span><button type="button" id="again">Check again</button><button type="button" id="next" class="primary">Next</button></div>`);
@@ -225,7 +235,7 @@ async function wizard(step){
       <label>Create new projects in</label><input id="w-dir" value="${esc(s.projects_dir)}">
       <label>Agents running at once per project</label><select id="w-j">${[1,2,3,4,6,8].map(n=>`<option ${n===s.concurrency?'selected':''}>${n}</option>`).join('')}</select>
       <label class="chk"><input type="checkbox" id="w-run" ${s.start_workers?'checked':''}> Start agents as soon as a project starts (otherwise press Start workers on the board)</label>
-      <label class="chk"><input type="checkbox" id="w-open" ${s.open_browser?'checked':''}> Open this page when orch starts</label>
+      <label class="chk"><input type="checkbox" id="w-open" ${s.open_browser?'checked':''}> Open this page when Orca Pod starts</label>
       <p id="err" class="err"></p>
       <div class="row"><button type="button" id="back">Back</button><span class="sp"></span><button type="button" id="done" class="primary">Finish</button></div>`);
     $('#back').onclick=()=>wizard(1);
@@ -240,8 +250,8 @@ async function settingsDialog(){
     <label>Create new projects in</label><input id="s-dir" value="${esc(s.projects_dir)}">
     <label>Agents running at once per project (applies when a project starts)</label><select id="s-j">${[1,2,3,4,6,8].map(n=>`<option ${n===s.concurrency?'selected':''}>${n}</option>`).join('')}</select>
     <label class="chk"><input type="checkbox" id="s-run" ${s.start_workers?'checked':''}> Start agents as soon as a project starts</label>
-    <label class="chk"><input type="checkbox" id="s-open" ${s.open_browser?'checked':''}> Open this page when orch starts</label>
-    <label>Version</label><div class="ver" id="s-ver">orch ${esc(O.version)}</div>
+    <label class="chk"><input type="checkbox" id="s-open" ${s.open_browser?'checked':''}> Open this page when Orca Pod starts</label>
+    <label>Version</label><div class="ver" id="s-ver">Orca Pod ${esc(O.version)}</div>
     <label class="chk"><input type="checkbox" id="s-upd" ${s.check_updates?'checked':''}> Check for updates once a day</label>
     <label>Tools</label><div id="s-checks" class="m">Checking…</div>
     <p id="err" class="err"></p>
@@ -249,10 +259,10 @@ async function settingsDialog(){
       <button type="button" id="cancel">Cancel</button><button type="button" id="save" class="primary">Save</button></div>`);
   const fill=async()=>{$('#s-checks').innerHTML='Checking…';$('#s-checks').innerHTML=checksHtml(await getChecks())};fill();
   const ver=async force=>{const u=await checkUpdate(force)||{};if(!$('#s-ver'))return;
-    $('#s-ver').innerHTML=`orch ${esc(O.version)} · ${u.error?`<span class="err">${esc(u.error)}</span>`:!u.repo?'updates not configured yet':u.available?`<b>${esc(u.latest)} available</b>`:'up to date'}
+    $('#s-ver').innerHTML=`Orca Pod ${esc(O.version)} · ${u.error?`<span class="err">${esc(u.error)}</span>`:!u.repo?'updates not configured yet':u.available?`<b>${esc(u.latest)} available</b>`:'up to date'}
       <button type="button" id="s-chk">Check now</button>${u.available?'<button type="button" id="s-go" class="primary">'+(u.can_apply?'Update now':'How to update')+'</button>':''}
       ${u.previous&&older(u.previous,u.current)?`<button type="button" id="s-back">Roll back to ${esc(u.previous)}</button>`:''}`;
-    $('#s-chk').onclick=()=>ver(true);if($('#s-go'))$('#s-go').onclick=()=>runUpdate(false);if($('#s-back'))$('#s-back').onclick=()=>{if(confirm(`Go back to orch ${u.previous}?`))runUpdate(true)}};
+    $('#s-chk').onclick=()=>ver(true);if($('#s-go'))$('#s-go').onclick=()=>runUpdate(false);if($('#s-back'))$('#s-back').onclick=()=>{if(confirm(`Go back to Orca Pod ${u.previous}?`))runUpdate(true)}};
   ver(false);
   $('#again').onclick=fill;$('#cancel').onclick=close;$('#wiz').onclick=()=>wizard(0);
   $('#save').onclick=async()=>{try{O.settings=await api('/api/app/settings','POST',{name:$('#s-name').value,projects_dir:$('#s-dir').value,
@@ -264,28 +274,28 @@ const older=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);
 async function checkUpdate(force){
   try{U=await api('/api/app/update'+(force?'?force=1':''))}catch(e){return null}
   $('#upd').classList.toggle('on',!!U.available);
-  if(U.available){$('#updTxt').innerHTML=`<b>orch ${esc(U.latest)}</b> is available (you have ${esc(U.current)}).`;
+  if(U.available){$('#updTxt').innerHTML=`<b>Orca Pod ${esc(U.latest)}</b> is available (you have ${esc(U.current)}).`;
     $('#updGo').textContent=U.can_apply?'Update now':'How to update'}
   return U;
 }
 function notesDialog(){
-  open(`<h3>What's new in orch ${esc(U.latest)}</h3><pre class="notes">${esc(U.notes||'No release notes.')}</pre>
+  open(`<h3>What's new in Orca Pod ${esc(U.latest)}</h3><pre class="notes">${esc(U.notes||'No release notes.')}</pre>
     <p class="m"><a href="${esc(U.url)}" target="_blank" rel="noopener">Release page on GitHub ↗</a></p>
     <div class="row"><button type="button" id="cancel">Close</button>${U.available?`<button type="button" id="go" class="primary">${U.can_apply?'Update now':'How to update'}</button>`:''}</div>`);
   $('#cancel').onclick=close;if($('#go'))$('#go').onclick=runUpdate;
 }
 async function runUpdate(rollback){
-  if(!rollback&&!U.can_apply){open(`<h3>Update orch</h3><p>${esc(U.how)}</p><div class="row"><button type="button" id="cancel">Close</button></div>`);$('#cancel').onclick=close;return}
+  if(!rollback&&!U.can_apply){open(`<h3>Update Orca Pod</h3><p>${esc(U.how)}</p><div class="row"><button type="button" id="cancel">Close</button></div>`);$('#cancel').onclick=close;return}
   const target=rollback?U.previous:U.latest;
   let force=false;
   if(U.agents_running){if(!confirm(`${U.agents_running} agent(s) are running. Updating stops them; their tasks go back to ready and run again after the restart. Continue?`))return;force=true}
-  open(`<h3>${rollback?'Rolling back to':'Updating to'} orch ${esc(target)}</h3><p class="m" id="um">Downloading and checking the release…</p>`);
+  open(`<h3>${rollback?'Rolling back to':'Updating to'} Orca Pod ${esc(target)}</h3><p class="m" id="um">Downloading and checking the release…</p>`);
   try{await api(`/api/app/update/${rollback?'rollback':'apply'}`,'POST',{force})}
   catch(e){$('#um').innerHTML=`<span class="err">${esc(e.message)}</span>`;$('#form').insertAdjacentHTML('beforeend','<div class="row"><button type="button" id="cancel">Close</button></div>');$('#cancel').onclick=close;return}
-  $('#um').textContent='Installed. Restarting orch…';
+  $('#um').textContent='Installed. Restarting Orca Pod…';
   for(let i=0;i<60;i++){await new Promise(r=>setTimeout(r,1000));
     try{const o=await api('/api/app/overview');if(o.version===target){location.reload();return}}catch(e){}}
-  $('#um').innerHTML='<span class="err">orch has not come back after a minute. Start it again from a terminal with: orch</span>';
+  $('#um').innerHTML='<span class="err">Orca Pod has not come back after a minute. Start it again from a terminal with: orcapod</span>';
 }
 $('#updNotes').onclick=notesDialog;$('#updGo').onclick=()=>runUpdate(false);
 $('#newBtn').onclick=newProject;$('#addBtn').onclick=addExisting;$('#joinBtn').onclick=joinDialog;
