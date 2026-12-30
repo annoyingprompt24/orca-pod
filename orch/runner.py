@@ -1,4 +1,6 @@
 """Planner and worker loop. Every agent is a `claude -p` subprocess sharing the board."""
+
+from __future__ import annotations
 import ctypes
 import json
 import os

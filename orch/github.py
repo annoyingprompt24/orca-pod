@@ -4,6 +4,8 @@ gh keeps each person's token in their OS keychain/credential store, so Orca Pod 
 operations that talk to GitHub pass gh as a one-off credential helper, so the user's global git config is left
 alone. Every push, PR and merge is made under the signed-in user's own GitHub account.
 """
+
+from __future__ import annotations
 import json
 import re
 import shutil

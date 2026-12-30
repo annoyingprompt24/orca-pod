@@ -3,6 +3,8 @@
 .board/ becomes its own git repo, separate from the project's history, with a (private by default) GitHub remote.
 To use the archive elsewhere: `git clone <url> <project>/.board`.
 """
+
+from __future__ import annotations
 import os
 import re
 import subprocess

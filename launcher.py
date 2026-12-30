@@ -4,6 +4,8 @@ It runs the version named in ./current from ./versions/<version>/, so the update
 to the old one and switch by rewriting one small file. Keep this file tiny and stable: older launchers must be able
 to start newer versions.
 """
+
+from __future__ import annotations
 import sys
 from pathlib import Path
 

@@ -2,6 +2,8 @@
 
 The advisor is read-only. It can only *propose* actions; the human applies them from the UI, which calls apply().
 """
+
+from __future__ import annotations
 import json
 import threading
 import time

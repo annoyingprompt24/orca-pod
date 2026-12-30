@@ -6,6 +6,8 @@ humans, agents and scripts can read the board as plain files. Each event carries
 log) and a term (which host ordered it; 0 = local) so boards can later be synced between machines.
 See docs/multi-user.md.
 """
+
+from __future__ import annotations
 import getpass
 import json
 import os

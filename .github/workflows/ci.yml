@@ -1,0 +1,37 @@
+# Checks every push and pull request on each supported Python version (3.10+), so a release never breaks older ones.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  smoke:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        include:
+          - {os: windows-latest, python: "3.12"}
+          - {os: macos-latest, python: "3.12"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Import and compile
+        run: |
+          python -m compileall -q orch launcher.py
+          python -c "import orch.cli, orch.server, orch.updater, orch.app"
+      - name: Board round trip
+        shell: bash
+        env:
+          ORCH_USER: ci
+        run: |
+          export ORCH_HOME="$(mktemp -d)"
+          P="$(mktemp -d)"
+          python -m orch -C "$P" init
+          python -m orch -C "$P" add "First task" -d "check the journal"
+          python -m orch -C "$P" list
+          python -m orch version || true

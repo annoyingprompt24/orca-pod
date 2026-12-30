@@ -12,6 +12,8 @@ into versions/<version>/, points `current` at it and restarts Orca Pod. The old 
 just pointing `current` back. Running from a git checkout or a pip/pipx install, it only reports new versions
 and says how to upgrade.
 """
+
+from __future__ import annotations
 import hashlib
 import json
 import os

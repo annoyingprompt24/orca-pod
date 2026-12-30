@@ -1,4 +1,6 @@
 """Prerequisite checks for the setup wizard, with a fix for each platform."""
+
+from __future__ import annotations
 import json
 import shutil
 import subprocess

@@ -2,6 +2,8 @@
 Linux ~/.config/orca-pod, macOS ~/Library/Application Support/orca-pod, Windows %APPDATA%\\orca-pod.
 Settings from before the rename (an `orch` folder in the same place) are copied over on first run.
 $ORCH_HOME overrides the location (handy for tests and portable installs)."""
+
+from __future__ import annotations
 import json
 import os
 import shutil

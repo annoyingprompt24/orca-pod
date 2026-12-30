@@ -1,4 +1,6 @@
 """Stdlib HTTP server: the project overview at /, each running project's board at /p/<id>/, JSON APIs."""
+
+from __future__ import annotations
 import json
 import os
 import re

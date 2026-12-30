@@ -1,4 +1,6 @@
 """The Orca Pod app: every project known on this machine, and the ones currently running in this process."""
+
+from __future__ import annotations
 import json
 import re
 import subprocess
