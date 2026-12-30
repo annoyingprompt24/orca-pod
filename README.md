@@ -139,8 +139,36 @@ Otherwise tasks share the project folder and run one at a time; the header then 
 button. It lists the files first (and warns about likely secrets such as `.env` or keys), then runs `git init`
 if needed, `git add -A` and `git commit`. The board's own `.board/` folder is excluded through
 `.git/info/exclude`, so your `.gitignore` is not modified. Parallelism switches on immediately, no restart.
-The button refuses while an agent is running, since agents edit the shared folder until a commit exists. Approving a task does **not** merge its
-branch; review and merge it yourself (or open a PR with `gh pr create`).
+The button refuses while an agent is running, since agents edit the shared folder until a commit exists. When an agent
+finishes, orch commits whatever it left uncommitted to the task's branch (`T-nnn: <title>`, with the summary).
+Plain **Approve** does not merge; use the GitHub pull request flow below, or merge the branch yourself.
+
+## GitHub: publish, pull requests, merge
+
+GitHub is optional and goes through the GitHub CLI (`gh`), which keeps your token in the OS credential store;
+orch never stores it. **Connect GitHub** (overview header, Settings or the setup wizard) shows a one-time code,
+opens github.com/login/device, and waits for you to approve. Pushes, pull requests and merges are then made under
+your own account. Your global git config is not changed (orch passes gh as a one-off credential helper).
+
+- **Clone** a repo when creating a project (*Or clone from GitHub*), or **Publish** an existing project from the
+  board's **GitHub** button (creates a private repo by default and pushes main). The same dialog shows how main
+  compares to GitHub and has **Fetch** and **Pull** (fast-forward only; it never makes a merge commit for you).
+- In a finished task's dialog: **Push and open pull request** commits leftover changes, pushes `task/T-nnn` and
+  opens a draft PR with the description and agent summary. The card then shows `PR #n` with draft, checks
+  (passing / failing / pending), review state or conflicts; status refreshes every minute and with **Refresh**.
+- **Approve and merge** marks the PR ready if needed, squash-merges it on GitHub, removes the task's worktree and
+  branches, pulls main, and moves the task to done, so dependent tasks start from the merged code. A PR merged on
+  GitHub directly also moves its task to done.
+- **Update from main** merges the latest main into the task branch. If that conflicts (or the PR shows
+  conflicts), **Send conflicts to agent** returns the task to ready with instructions to merge and resolve in its
+  worktree; when it finishes, merge again.
+
+## Who is online
+
+The avatars next to the project name show who is on the board: green online, amber idle (tab in the background
+or not seen for a while), grey offline (people who changed the board before, from the journal). Hover for name,
+GitHub account, machine, agents running and when they were last seen. Today that is you; once boards are shared
+(docs/multi-user.md) everyone connected to the host appears here.
 
 ## Auto-advance
 
@@ -223,7 +251,8 @@ The server listens on `127.0.0.1` only. Bodies and responses are JSON. Project e
 Requests that change something must send `Content-Type: application/json`; requests from other websites
 (another `Origin` or `Host`) are refused, so pages open in your browser cannot drive your agents.
 
-App endpoints: `GET /api/app/overview`, `GET /api/app/checks`, `POST /api/app/settings`,
+App endpoints: `GET /api/app/overview`, `GET /api/app/checks`, `GET /api/app/github`,
+`POST /api/app/github/login|cancel|logout`, `POST /api/app/settings`,
 `POST /api/app/projects` `{name, parent?, git?, scope?, start?}`, `POST /api/app/projects/add` `{path}`,
 `POST /api/app/projects/<id>/start|stop|forget|open`.
 
@@ -251,7 +280,15 @@ App endpoints: `GET /api/app/overview`, `GET /api/app/checks`, `POST /api/app/se
 | `POST /api/archive`             | `{repo?, visibility?}` (`private`/`public`)               | commit the board and push (creates the repo on first use) |
 | `GET /api/git`                  | –                                                         | files an initial commit would include |
 | `POST /api/git/init`            | –                                                         | init + initial commit, enable worktrees |
-| `POST /api/open`                | `{task?}`                                                 | open project or task folder with `xdg-open` |
+| `POST /api/open`                | `{task?}`                                                 | open project or task folder     |
+| `GET /api/state?client=<id>&idle=0\|1` | –                                               | as above; also records the viewer for `members` |
+| `GET /api/github`               | –                                                         | `{account, repo}`: sign-in and repo / ahead / behind |
+| `POST /api/github/publish`      | `{name?, visibility?}`                                    | create the GitHub repo and push |
+| `POST /api/github/fetch`, `/pull` | –                                                       | fetch; fast-forward main        |
+| `POST /api/tasks/T-nnn/pr`      | –                                                         | commit, push, open draft PR (or refresh an open one) |
+| `POST /api/tasks/T-nnn/pr/refresh`, `/pr/ready` | –                                         | update PR status; mark ready for review |
+| `POST /api/tasks/T-nnn/merge`   | –                                                         | squash-merge, clean up, pull, -> done |
+| `POST /api/tasks/T-nnn/resolve` | –                                                         | merge main into the branch, or send conflicts to the agent |
 
 Prefer the API or CLI over editing `tasks/*.json` or `scope.md` by hand. Reading them is always safe. Hand edits
 are picked up the next time orch starts (journaled as `<you> (file edit)`); a running server may overwrite them first.
@@ -281,7 +318,7 @@ worktrees appear in the Source Control view.
   `Bash` is broad; tighten `WORKER_TOOLS` in `orch/runner.py` if you need to.
 - The planner and advisor are read-only (`Read Glob Grep`, plan permission mode).
 - The server binds to localhost and has no authentication; do not expose the port.
-- Nothing is pushed or merged automatically.
+- Nothing is pushed or merged automatically: pushes, PRs and merges happen only when you click them.
 
 ## Layout of this repo
 
@@ -291,7 +328,8 @@ worktrees appear in the Source Control view.
     orch/archive.py    board backup to a GitHub repo
     orch/app.py        projects on this machine; starts/stops each one's workers and advisor
     orch/config.py     per-user settings and project list (platform config folder)
-    orch/checks.py     setup checks for Claude Code, git, Tailscale, Python
+    orch/checks.py     setup checks for Claude Code, git, GitHub, Tailscale, Python
+    orch/github.py     GitHub via gh: sign-in, publish/clone, fetch/pull, PRs, merge, conflicts
     orch/server.py     HTTP API and static page server (overview at /, boards at /p/<id>/)
     orch/cli.py        command line entry point
     orch/static/       home.html (overview, setup wizard, settings) and index.html (kanban board)

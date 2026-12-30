@@ -28,7 +28,7 @@ OPS = ("task.create", "task.update", "task.delete", "scope.set", "settings.set")
 DEFAULT_SCOPE = "# Scope\n\nDescribe the project goal, constraints and conventions here.\n"
 
 # fields added after v1; older task files on disk lack them
-DEFAULTS = {"attempts": 0, "question": "", "draft": "", "qa": [], "auto_advance": None, "flag": ""}
+DEFAULTS = {"attempts": 0, "question": "", "draft": "", "qa": [], "auto_advance": None, "flag": "", "pr": {}}
 # board-wide settings in .board/settings.json
 SETTINGS = {"auto_advance": False, "auto_triage": True}
 
@@ -76,7 +76,7 @@ class _BoardLock:
 
 def _with_defaults(task: dict) -> dict:
     for k, v in DEFAULTS.items():
-        task.setdefault(k, type(v)() if isinstance(v, list) else v)
+        task.setdefault(k, type(v)() if isinstance(v, (list, dict)) else v)
     return task
 
 
@@ -334,7 +334,7 @@ class Board:
             task = {
                 "id": tid, "title": title, "description": description,
                 "status": status, "deps": deps or [], "inputs": inputs or [],
-                "outputs": outputs or [], "summary": "", "error": "", "branch": "", "attempts": 0, "auto_advance": None, "flag": "",
+                "outputs": outputs or [], "summary": "", "error": "", "branch": "", "attempts": 0, "auto_advance": None, "flag": "", "pr": {},
                 "question": "", "draft": "", "qa": [],
                 "created": now, "updated": now,
             }

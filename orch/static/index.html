@@ -7,6 +7,15 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,sans-serif}
 header{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 header h1{font-size:16px;margin:0}header h1 a{color:inherit;text-decoration:none}header h1 a:hover{color:var(--accent)}#pname{font-weight:600;margin-right:8px}#pname:before{content:'/';color:var(--muted);margin-right:8px}
+#users{display:flex;align-items:center;gap:2px;margin-left:4px}
+.av{position:relative;width:26px;height:26px;border-radius:50%;background:var(--muted);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;border:2px solid var(--bg);margin-left:-6px;cursor:default;flex:none}
+.av:first-child{margin-left:0}.av img{width:100%;height:100%;border-radius:50%}
+.av i{position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;border:2px solid var(--bg)}
+.av i.online{background:#22c55e}.av i.idle{background:#f59e0b}.av i.offline{background:#9ca3af}.av.offline{opacity:.45}
+.av .n{position:absolute;top:-6px;right:-6px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--accent);color:#fff;font-size:9px;line-height:15px;text-align:center}
+.pr{display:inline-block;font-size:11px;padding:1px 6px;border-radius:8px;border:1px solid var(--line);color:var(--muted);margin-top:4px}
+.pr.passing,.pr.merged{border-color:var(--ok);color:var(--ok)}.pr.failing,.pr.conflict{border-color:var(--bad);color:var(--bad)}.pr.pending{border-color:#d97706;color:#d97706}
+.ghbox{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:10px}.ghbox .row{justify-content:flex-start;margin-top:8px}
 #gone{margin:15vh auto;text-align:center;max-width:420px}#gone a{color:var(--accent)}.sp{flex:1}
 button,input,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
 button{cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -50,7 +59,7 @@ dialog input,dialog textarea{width:100%}pre{background:var(--bg);padding:8px;bor
 .row{display:flex;gap:8px;margin-top:12px;justify-content:flex-end}#msg{font-size:12px}
 </style></head><body>
 <header>
-  <h1><a href="/" title="All projects">Orch Board</a></h1><span id="pname"></span>
+  <h1><a href="/" title="All projects">Orch Board</a></h1><span id="pname"></span><span id="users"></span>
   <button id="scopeBtn">Scope</button>
   <button id="planBtn" class="primary">Plan with agent</button>
   <button id="addBtn">+ Task</button>
@@ -58,7 +67,8 @@ dialog input,dialog textarea{width:100%}pre{background:var(--bg);padding:8px;bor
   <label class="tog" title="On: finished tasks go straight to done and unblock their dependents. Off: they wait in Review for your approval."><input type="checkbox" id="autoAdv"> Auto-advance</label>  <span class="sp"></span><span id="msg"></span>
   <span id="rinfo" class="m"></span>
   <button id="gitBtn" class="primary" hidden title="Parallel agents need a git commit to branch from">Make initial commit</button>
-  <button id="arcBtn" title="Back up the board (tasks, scope, logs, artifacts) to a GitHub repo">Archive to GitHub</button>
+  <button id="ghRepoBtn" title="This project's GitHub repo: publish, fetch, pull">GitHub</button>
+  <button id="arcBtn" title="Back up the board itself (tasks, scope, logs, artifacts) to a private GitHub repo">Back up board</button>
   <button id="openBtn" title="Open the project folder">Open folder</button>
   <button id="runBtn"></button>
 </header>
@@ -80,7 +90,9 @@ dialog input,dialog textarea{width:100%}pre{background:var(--bg);padding:8px;bor
 
 <script>
 const $=s=>document.querySelector(s);
-let S=null, openId=null;
+let S=null, openId=null, G=null;
+const CLIENT=(()=>{try{let c=sessionStorage.getItem('orchClient');if(!c){c=Math.random().toString(36).slice(2,12);sessionStorage.setItem('orchClient',c)}return c}catch(e){return Math.random().toString(36).slice(2,12)}})();
+document.addEventListener('visibilitychange',()=>refresh());
 const BASE=(location.pathname.match(/^\/p\/[0-9a-f]+/)||[''])[0];
 const api=async(path,method='GET',body)=>{
   const r=await fetch(BASE+path,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
@@ -89,7 +101,7 @@ const api=async(path,method='GET',body)=>{
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 async function refresh(){
-  try{S=await api('/api/state')}catch(e){
+  try{S=await api(`/api/state?client=${CLIENT}&idle=${document.hidden?1:0}`)}catch(e){
     if(/not found/.test(e.message)){document.body.innerHTML='<div id="gone"><h2>This project is not running</h2><p>Start it from the <a href="/">project overview</a>.</p></div>';
       const top=setInterval(()=>{},1e6);for(let i=1;i<=top;i++)clearInterval(i);return}
     $('#msg').textContent='offline';return}
@@ -98,12 +110,30 @@ async function refresh(){
   $('#runBtn').textContent=r.enabled?'Pause workers':'Start workers';
   $('#autoAdv').checked=S.settings.auto_advance;
   $('#gitBtn').hidden=r.worktrees;
-  $('#rinfo').textContent=`${S.user} · ${r.active.length}/${r.concurrency} running`+(r.worktrees?'':' · shared tree (no commits yet)');
+  users();
+  $('#rinfo').textContent=`${r.active.length}/${r.concurrency} running`+(r.worktrees?'':' · shared tree (no commits yet)');
   $('#attn').innerHTML=S.attention.map(a=>`<span class="chip ${a.level}">${esc(a.text)}</span>`).join('');
   $('#msg').innerHTML=S.planning.busy?'Planning…':S.planning.error?`<span class="err">${esc(S.planning.error)}</span>`:'';
   $('#planBtn').disabled=S.planning.busy;
   if(!$('#dlg').open) render();
 }
+const ago=t=>{const s=Math.max(0,Date.now()/1000-t);return s<60?'just now':s<3600?Math.round(s/60)+' min ago':s<86400?Math.round(s/3600)+' h ago':Math.round(s/86400)+' d ago'};
+function users(){
+  const hue=n=>[...n].reduce((h,c)=>(h*31+c.charCodeAt(0))%360,7);
+  $('#users').innerHTML=(S.members||[]).slice(0,12).map(m=>{
+    const tip=`${m.name}${m.you?' (you)':''}${m.github?' · @'+m.github:''}\n${m.status}${m.role?' · '+m.role:''}${m.node?' · '+m.node:''}`+
+      `${m.agents?`\n${m.agents} agent${m.agents>1?'s':''} running`:''}${m.status!=='online'?'\nlast seen '+ago(m.seen):''}`;
+    const face=m.avatar?`<img src="${esc(m.avatar)}" alt="">`:esc(m.name.split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase());
+    return `<span class="av ${m.status}" title="${esc(tip)}" style="${m.avatar?'':`background:hsl(${hue(m.name)} 45% 45%)`}">${face}<i class="${m.status}"></i>${m.agents?`<span class="n">${m.agents}</span>`:''}</span>`}).join('');
+}
+function prBadge(pr){
+  if(!pr||!pr.number)return '';
+  const cls=pr.state==='MERGED'?'merged':pr.state!=='OPEN'?'':pr.mergeable==='CONFLICTING'?'conflict':pr.checks||'';
+  const what=pr.state==='MERGED'?'merged':pr.state!=='OPEN'?pr.state.toLowerCase():pr.mergeable==='CONFLICTING'?'conflicts':
+    [pr.draft?'draft':'',pr.checks?'checks '+pr.checks:'',pr.review==='APPROVED'?'approved':pr.review==='CHANGES_REQUESTED'?'changes requested':''].filter(Boolean).join(' · ')||'open';
+  return `<span class="pr ${cls}">PR #${pr.number} · ${esc(what)}</span>`;
+}
+async function loadGithub(){try{G=await api('/api/github')}catch(e){G=null}return G}
 function render(){
   const done=new Set(S.tasks.filter(t=>t.status==='done').map(t=>t.id));
   $('#board').innerHTML=S.statuses.map(st=>`<div class="col" data-st="${st}"><h2>${st} (${S.tasks.filter(t=>t.status===st).length})</h2>`+
@@ -115,7 +145,7 @@ function render(){
         ${t.status==='ready'&&wait.length?`<div class="m waiting">waiting on ${wait.join(', ')}</div>`:''}
         ${t.status==='blocked'?`<div class="m">❓ ${esc(t.question.slice(0,110))}${S.drafting.includes(t.id)?' · drafting answer…':t.draft?' · draft ready':''}</div>`:''}
         ${t.error?`<div class="m err">${esc(t.error.slice(0,90))}</div>`:''}
-        ${t.branch&&t.status==='review'?`<div class="m">branch ${esc(t.branch)}</div>`:''}</div>`}).join('')+'</div>').join('');
+        ${t.pr&&t.pr.number?`<div>${prBadge(t.pr)}</div>`:t.branch&&t.status==='review'?`<div class="m">branch ${esc(t.branch)}</div>`:''}</div>`}).join('')+'</div>').join('');
   document.querySelectorAll('.card').forEach(c=>{
     c.ondragstart=e=>e.dataTransfer.setData('id',c.dataset.id);
     c.onclick=()=>taskDialog(c.dataset.id);
@@ -131,7 +161,9 @@ function histLine(ev){
   const when=new Date(ev.ts*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const d=ev.data||{}, short=v=>{const s=typeof v==='string'?v:JSON.stringify(v);return s.length>60?s.slice(0,57)+'…':s};
   const what=ev.op==='task.create'?`created (${d.status})`:ev.op==='task.delete'?'deleted'
-    :('status' in d?`→ ${d.status}`+(Object.keys(d).length>1?' · ':''):'')+Object.entries(d).filter(([k])=>k!=='status').map(([k,v])=>`${k}: ${short(v)}`).join(' · ');
+    :('status' in d?`→ ${d.status}`+(Object.keys(d).length>1?' · ':''):'')+Object.entries(d).filter(([k])=>k!=='status').map(([k,v])=>
+      k==='pr'?(v&&v.number?`PR #${v.number} · ${v.state==='MERGED'?'merged':v.state!=='OPEN'?String(v.state).toLowerCase():v.mergeable==='CONFLICTING'?'conflicts':v.draft?'draft':'open'}${v.checks?' · checks '+v.checks:''}`:'PR cleared')
+      :k==='qa'?'clarification added':`${k}: ${short(v)}`).join(' · ');
   return `${when}  ${ev.by}  ${what}`;
 }
 function open(html){$('#form').innerHTML=html;$('#dlg').showModal()}
@@ -139,7 +171,16 @@ function close(){$('#dlg').close();refresh()}
 
 async function taskDialog(id){
   const t=S.tasks.find(x=>x.id===id); openId=id;
-  const [log,hist]=await Promise.all([api(`/api/tasks/${id}/log`).then(r=>r.log),api(`/api/tasks/${id}/history`).then(r=>r.history).catch(()=>[])]);
+  const [log,hist]=await Promise.all([G?Promise.resolve(G):loadGithub(),api(`/api/tasks/${id}/log`).then(r=>r.log),api(`/api/tasks/${id}/history`).then(r=>r.history).catch(()=>[])]).then(([,l,h])=>[l,h]);
+  const pr=t.pr||{}, repo=G&&G.repo&&G.repo.repo, acct=G&&G.account||{};
+  const ghBox=!t.branch?'':`<div class="ghbox"><b>GitHub</b> <span class="m">branch ${esc(t.branch)}</span>
+    ${pr.number?`<div>${prBadge(pr)} <a href="${esc(pr.url)}" target="_blank" rel="noopener">open on GitHub ↗</a></div>`:''}
+    <div class="m" id="ghmsg">${!acct.connected?'Connect GitHub from the project overview (Settings) to open pull requests.':!repo?'Publish this project to GitHub (GitHub button in the header) to open pull requests.':''}</div>
+    <div class="row">${acct.connected&&repo?(
+      !pr.number||pr.state==='CLOSED'?(['review','done'].includes(t.status)?'<button type="button" id="prOpen" class="primary">Push and open pull request</button>':'<span class="m">A pull request can be opened once the agent has finished.</span>')
+      :pr.state==='OPEN'?`<button type="button" id="prRefresh">Refresh</button>${pr.draft?'<button type="button" id="prReady">Mark ready for review</button>':''}
+        <button type="button" id="prResolve" title="Merge the latest ${esc(G.repo.base)} into this branch; if it conflicts, the agent resolves it">${pr.mergeable==='CONFLICTING'?'Send conflicts to agent':'Update from '+esc(G.repo.base)}</button>
+        ${pr.mergeable!=='CONFLICTING'?'<button type="button" id="prMerge" class="primary">Approve and merge</button>':''}`:''):''}</div></div>`;
   open(`<h3>${t.id} · ${t.status}</h3>
     <label>Title</label><input id="f-title" value="${esc(t.title)}">
     <label>Description</label><textarea id="f-desc" rows="5">${esc(t.description)}</textarea>
@@ -155,9 +196,10 @@ async function taskDialog(id){
     ${t.qa&&t.qa.length?`<label>Clarifications given</label><pre>${esc(t.qa.map(x=>'Q: '+x.q+'\nA: '+x.a).join('\n\n'))}</pre>`:''}
     ${t.summary?`<label>Agent summary</label><pre>${esc(t.summary)}</pre>`:''}
     ${log?`<label>Log</label><pre>${esc(log)}</pre>`:''}
+    ${ghBox}
     ${hist.length?`<label>History</label><pre>${esc(hist.slice().reverse().map(histLine).join('\n'))}</pre>`:''}
     <div class="row"><button type="button" id="del">Delete</button><button type="button" id="opn">Open folder</button><span class="sp"></span>
-    ${t.status==='review'?'<button type="button" id="rej">Reject → ready</button><button type="button" id="app" class="primary">Approve → done</button>':''}
+    ${t.status==='review'?'<button type="button" id="rej">Reject → ready</button>'+((t.pr||{}).state==='OPEN'?'':'<button type="button" id="app" class="primary">Approve → done</button>'):''}
     <button type="button" id="cancel">Close</button><button type="button" id="save" class="primary">Save</button></div>`);
   const lines=v=>v.split('\n').map(s=>s.trim()).filter(Boolean);
   const patch=async extra=>{await api('/api/tasks/'+id,'PATCH',{title:$('#f-title').value,description:$('#f-desc').value,
@@ -171,6 +213,14 @@ async function taskDialog(id){
   $('#save').onclick=()=>patch({});$('#cancel').onclick=close;
   $('#del').onclick=async()=>{if(confirm('Delete '+id+'?')){await api('/api/tasks/'+id,'DELETE');close()}};
   if($('#app')){$('#app').onclick=()=>patch({status:'done'});$('#rej').onclick=()=>patch({status:'ready'})}
+  const gh=(sel,path,busy,confirmText)=>{const b=$(sel);if(!b)return;b.onclick=async()=>{
+    if(confirmText&&!confirm(confirmText))return;
+    document.querySelectorAll('.ghbox button').forEach(x=>x.disabled=true);$('#ghmsg').textContent=busy;
+    try{await api(`/api/tasks/${id}/${path}`,'POST',{});await loadGithub();close()}catch(e){$('#ghmsg').innerHTML=`<span class="err">${esc(e.message)}</span>`;document.querySelectorAll('.ghbox button').forEach(x=>x.disabled=false)}}};
+  gh('#prOpen','pr','Committing, pushing and opening the pull request…');
+  gh('#prRefresh','pr/refresh','Checking GitHub…');gh('#prReady','pr/ready','Marking ready…');
+  gh('#prResolve','resolve','Merging the latest changes into this branch…');
+  gh('#prMerge','merge','Merging on GitHub and pulling…',`Squash-merge pull request #${pr.number} into ${G&&G.repo?G.repo.base:'main'} on GitHub? Its branch and working folder are then removed.`);
 }
 $('#addBtn').onclick=()=>{open(`<h3>New task</h3><label>Title</label><input id="n-t"><label>Description</label><textarea id="n-d" rows="5"></textarea>
   <div class="row"><button type="button" id="cancel">Cancel</button><button type="button" id="ok" class="primary">Add to backlog</button></div>`);
@@ -187,6 +237,30 @@ async function openFolder(task){
   catch(e){$('#msg').innerHTML=`<span class="err">${esc(e.message)}</span>`}
 }
 $('#openBtn').onclick=()=>openFolder();
+$('#ghRepoBtn').onclick=async()=>{
+  open('<h3>GitHub</h3><p class="m">Checking…</p>');
+  const g=await loadGithub(), a=g&&g.account||{}, r=g&&g.repo||{};
+  if(!a.connected){open(`<h3>GitHub</h3><p>${a.installed?'GitHub is not connected.':'The GitHub CLI (gh) is not installed.'} Set it up from <a href="/">the project overview</a> → Settings.</p><div class="row"><button type="button" id="cancel">Close</button></div>`);$('#cancel').onclick=close;return}
+  if(!r.repo){
+    open(`<h3>Publish to GitHub</h3><p class="m">Creates a repo under <b>@${esc(a.login)}</b> and pushes <b>${esc(r.base)}</b>. ${r.remote?'This project already has a non-GitHub remote ('+esc(r.remote)+').':''}</p>
+      <label>Repo name</label><input id="g-name" value="${esc(S.project.name.replace(/[^A-Za-z0-9._-]+/g,'-'))}">
+      <label class="tog"><input type="checkbox" id="g-pub"> Public (anyone can see the code). Off: private.</label>
+      <p id="g-msg" class="m"></p>
+      <div class="row"><button type="button" id="cancel">Cancel</button><button type="button" id="ok" class="primary">Publish</button></div>`);
+    $('#cancel').onclick=close;
+    $('#ok').onclick=async()=>{$('#ok').disabled=true;$('#g-msg').textContent='Creating the repo and pushing…';
+      try{await api('/api/github/publish','POST',{name:$('#g-name').value,visibility:$('#g-pub').checked?'public':'private'});await loadGithub();close()}
+      catch(e){$('#g-msg').innerHTML=`<span class="err">${esc(e.message)}</span>`;$('#ok').disabled=false}};
+    return}
+  const sync=r.ahead===undefined?'not fetched yet':r.ahead||r.behind?`${r.ahead} ahead · ${r.behind} behind GitHub`:'up to date with GitHub (as of the last fetch)';
+  open(`<h3>GitHub</h3><p><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.repo)} ↗</a> · signed in as @${esc(a.login)}</p>
+    <p class="m">${esc(r.base)}: ${esc(sync)}${r.dirty?' · uncommitted changes in the project folder':''}</p>
+    <p id="g-msg" class="m">Task branches are pushed and merged from each task's dialog.</p>
+    <div class="row"><button type="button" id="fetch">Fetch</button><button type="button" id="pull" ${r.behind?'class="primary"':''}>Pull ${esc(r.base)}</button><span class="sp"></span><button type="button" id="cancel">Close</button></div>`);
+  $('#cancel').onclick=close;
+  const act=(sel,path,busy)=>{$(sel).onclick=async()=>{$('#g-msg').textContent=busy;try{await api(path,'POST',{});$('#ghRepoBtn').onclick()}catch(e){$('#g-msg').innerHTML=`<span class="err">${esc(e.message)}</span>`}}};
+  act('#fetch','/api/github/fetch','Fetching…');act('#pull','/api/github/pull','Pulling…');
+};
 $('#arcBtn').onclick=async()=>{
   let g; try{g=await api('/api/archive')}catch(e){return alert(e.message)}
   const warn=[g.risky.length?`⚠ Possible secrets: ${g.risky.slice(0,5).join(', ')}`:'',

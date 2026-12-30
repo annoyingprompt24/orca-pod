@@ -9,7 +9,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import archive, checks, config
+from . import archive, checks, config, github
 from .app import App, Project
 from .store import STATUSES, whoami
 
@@ -82,6 +82,8 @@ def make_handler(app: App):
                 self._send(404, {"error": f"not found: {e}"})
             except (ValueError, TypeError) as e:
                 self._send(400, {"error": str(e)})
+            except github.GitHubError as e:
+                self._send(502, {"error": str(e)})
             except (RuntimeError, OSError) as e:
                 self._send(500, {"error": str(e)})
 
@@ -113,12 +115,22 @@ def make_handler(app: App):
                                             "suggested_name": s["name"] or whoami()})
                 if p == "/api/app/checks":
                     return self._send(200, checks.run_all())
+                if p == "/api/app/github":
+                    return self._send(200, github.account(refresh=self._query().get("refresh") == "1"))
             elif self.command == "POST":
                 b = self._body()
                 if p == "/api/app/settings":
                     return self._send(200, config.save_settings(**b))
+                if p == "/api/app/github/login":
+                    return self._send(200, github.login_start())
+                if p == "/api/app/github/cancel":
+                    github.login_cancel()
+                    return self._send(200, {})
+                if p == "/api/app/github/logout":
+                    return self._send(200, github.logout())
                 if p == "/api/app/projects":
-                    pid = app.create(b.get("name", ""), b.get("parent", ""), bool(b.get("git", True)), b.get("scope", ""))
+                    pid = app.create(b.get("name", ""), b.get("parent", ""), bool(b.get("git", True)), b.get("scope", ""),
+                                     b.get("repo", ""))
                     if b.get("start"):
                         app.start(pid)
                     return self._send(200, {"id": pid})
@@ -144,7 +156,11 @@ def make_handler(app: App):
             tid = p.split("/")[3] if p.startswith("/api/tasks/") and p.count("/") >= 3 else None
             if self.command == "GET":
                 if p == "/api/state":
+                    q = self._query()
+                    if q.get("client"):
+                        proj.touch(q["client"], q.get("idle") == "1")
                     return self._send(200, {
+                        "members": proj.members(),
                         "scope": board.scope(), "tasks": board.list(), "statuses": STATUSES,
                         "runner": {"enabled": runner.enabled, "active": sorted(runner.active),
                                    "concurrency": runner.concurrency, "worktrees": runner.use_worktrees},
@@ -170,6 +186,8 @@ def make_handler(app: App):
                     return self._send(200, {"log": lp.read_text(encoding="utf-8", errors="replace") if lp.exists() else ""})
                 if tid and p.endswith("/history"):
                     return self._send(200, {"history": board.history(tid)})
+                if p == "/api/github":
+                    return self._send(200, {"account": github.account(), "repo": github.repo_status(board.root)})
             elif self.command == "POST":
                 b = self._body()
                 if p == "/api/tasks":
@@ -213,6 +231,52 @@ def make_handler(app: App):
                 if p == "/api/runner":
                     runner.enabled = bool(b["enabled"])
                     return self._send(200, {})
+                if p == "/api/github/publish":
+                    repo = github.publish(board.root, b.get("name") or board.root.name, b.get("visibility", "private"))
+                    board.event("github", f"published to {repo['url']}")
+                    return self._send(200, repo)
+                if p == "/api/github/fetch":
+                    return self._send(200, github.fetch(board.root))
+                if p == "/api/github/pull":
+                    repo = github.pull(board.root)
+                    board.event("github", f"pulled {repo['base']} from GitHub")
+                    return self._send(200, repo)
+                if tid and p.endswith("/pr/ready"):
+                    t = board.get(tid)
+                    github.mark_ready(board.root, t["pr"]["number"])
+                    return self._send(200, proj.refresh_pr(tid))
+                if tid and p.endswith("/pr/refresh"):
+                    return self._send(200, proj.refresh_pr(tid))
+                if tid and p.endswith("/pr"):
+                    t = board.get(tid)
+                    if (t.get("pr") or {}).get("state") == "OPEN":
+                        return self._send(200, proj.refresh_pr(tid))
+                    pr = github.open_pr(board.root, board.dir / "worktrees" / tid, t)
+                    board.event(tid, f"opened pull request #{pr['number']}: {pr['url']}")
+                    board.update(tid, pr=pr)
+                    return self._send(200, proj.refresh_pr(tid))
+                if tid and p.endswith("/merge"):
+                    t = board.get(tid)
+                    if tid in runner.active:
+                        raise ValueError(f"{tid} is running; wait for it to finish")
+                    pr = github.merge_pr(board.root, board.dir / "worktrees" / tid, t)
+                    board.event(tid, f"merged pull request #{pr['number']} and pulled {github.base_branch(board.root)}")
+                    return self._send(200, board.update(tid, pr={**t["pr"], **pr}, status="done"))
+                if tid and p.endswith("/resolve"):
+                    t = board.get(tid)
+                    if tid in runner.active:
+                        raise ValueError(f"{tid} is running; wait for it to finish")
+                    base = github.base_branch(board.root)
+                    if github.update_from_base(board.root, board.dir / "worktrees" / tid, t):
+                        if (t.get("pr") or {}).get("number"):
+                            github.git(board.root, "push", "origin", f"{t['branch']}:{t['branch']}", remote=True)
+                        board.event(tid, f"merged the latest {base} into {t['branch']} cleanly")
+                        return self._send(200, proj.refresh_pr(tid) if (t.get("pr") or {}).get("number") else board.get(tid))
+                    note = (f"This task's branch {t['branch']} conflicts with {base}. In your working directory run "
+                            f"`git fetch origin` and `git merge origin/{base}`, resolve every conflict keeping the intent "
+                            f"of both sides, run the tests, and commit the merge.")
+                    board.event(tid, f"conflicts with {base}; sent back to the agent to resolve")
+                    return self._send(200, board.update(tid, status="ready", qa=t["qa"] + [{"q": f"Merge conflict with {base}", "a": note}]))
             elif self.command == "PATCH" and tid:
                 return self._send(200, board.update(tid, **self._body()))
             elif self.command == "DELETE" and tid:

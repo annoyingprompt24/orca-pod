@@ -33,9 +33,12 @@ dialog label{display:block;margin:10px 0 3px;font-size:12px;color:var(--muted)}d
 .opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px;cursor:pointer}
 .opt.off{opacity:.55;cursor:default}.opt input{margin-top:3px}.opt b{display:block}
 .code{font:600 22px ui-monospace,monospace;letter-spacing:.35em;text-align:center}
+#who{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}#who img{width:22px;height:22px;border-radius:50%}
+.devcode{font:700 30px ui-monospace,monospace;letter-spacing:.12em;text-align:center;padding:14px;border:1px dashed var(--line);border-radius:8px;margin:12px 0;user-select:all}
+.check .act{margin-top:6px}
 </style></head><body>
 <header>
-  <h1>Orch Board</h1><span class="sp"></span>
+  <h1>Orch Board</h1><span class="sp"></span><span id="who"></span>
   <button id="joinBtn">Join board</button>
   <button id="addBtn">Add existing folder</button>
   <button id="newBtn" class="primary">+ New project</button>
@@ -116,14 +119,19 @@ function newProject(){
     <p class="m" id="n-path"></p>
     <label>What is this project? (optional; becomes the shared scope every agent reads)</label>
     <textarea id="n-scope" rows="4" placeholder="Goal, tech stack, constraints. You can edit this later from Scope."></textarea>
-    <label class="chk"><input type="checkbox" id="n-git" checked> Create a git repository (lets agents work in parallel on separate branches)</label>
+    <label>Or clone from GitHub (optional: owner/name or URL)</label><input id="n-repo" placeholder="${GH&&GH.connected?esc(GH.login)+'/my-repo':'connect GitHub in Settings to clone private repos'}">
+    <label class="chk" id="n-gitrow"><input type="checkbox" id="n-git" checked> Create a git repository (lets agents work in parallel on separate branches)</label>
     <p id="err" class="err"></p>
     <div class="row"><button type="button" id="cancel">Cancel</button><button type="button" id="go" class="primary">Create and start</button></div>`);
   const prev=()=>{const n=$('#n-name').value.trim().replace(/[<>:"/\\|?*]/g,'');$('#n-path').textContent=n?`Folder: ${$('#n-dir').value.replace(/[\\/]$/,'')}${sep}${n}`:''};
   $('#n-name').oninput=$('#n-dir').oninput=prev;$('#cancel').onclick=close;
-  $('#go').onclick=async()=>{$('#go').disabled=true;try{
-    const r=await api('/api/app/projects','POST',{name:$('#n-name').value,parent:$('#n-dir').value,git:$('#n-git').checked,scope:$('#n-scope').value,start:true});
-    location.href=`/p/${r.id}/`}catch(e){fail(e);$('#go').disabled=false}};
+  $('#n-repo').oninput=()=>{const r=$('#n-repo').value.trim();$('#n-gitrow').style.display=r?'none':'';
+    if(r&&!$('#n-name').dataset.typed){$('#n-name').value=r.replace(/\.git$/,'').split(/[/:]/).pop();prev()}};
+  $('#n-name').addEventListener('input',()=>{$('#n-name').dataset.typed=1});
+  $('#go').onclick=async()=>{$('#go').disabled=true;const label=$('#go').textContent;try{
+    $('#go').textContent=$('#n-repo').value.trim()?'Cloning…':'Creating…';
+    const r=await api('/api/app/projects','POST',{name:$('#n-name').value,parent:$('#n-dir').value,git:$('#n-git').checked,scope:$('#n-scope').value,repo:$('#n-repo').value,start:true});
+    location.href=`/p/${r.id}/`}catch(e){fail(e);$('#go').disabled=false;$('#go').textContent=label}};
 }
 function addExisting(){
   open(`<h3>Add existing folder</h3><p class="m">A project folder on this computer. If it has no board yet, one is created in <code>.board/</code>.</p>
@@ -148,9 +156,41 @@ function checksHtml(c){
   return c.items.map(i=>`<div class="check"><span class="i ${i.ok?'ok':i.required?'bad':'skip'}">${i.ok?'✓':i.required?'✗':'–'}</span>
     <div><b>${esc(i.name)}</b> <span class="m">${esc(i.detail)}${i.required?'':' · optional'}</span>
     ${i.why?`<div class="m">${esc(i.why)}</div>`:''}
-    ${!i.ok&&i.fix?`<div class="m">Run this, then press Check again:</div><code>${esc(i.fix)}</code>`:''}</div></div>`).join('');
+    ${!i.ok&&i.fix?`<div class="m">Run this, then press Check again:</div><code>${esc(i.fix)}</code>`:''}
+    ${i.action==='github_login'?`<button type="button" class="act primary" data-gh="1">Connect GitHub</button>`:''}
+    ${i.id==='github'&&i.ok?`<button type="button" class="act" data-ghout="1">Disconnect</button>`:''}</div></div>`).join('');
 }
-async function getChecks(){C=await api('/api/app/checks');banner();return C}
+async function getChecks(){C=await api('/api/app/checks');banner();who();return C}
+let GH=null;
+async function who(refresh){
+  try{GH=await api('/api/app/github'+(refresh?'?refresh=1':''))}catch(e){return}
+  $('#who').innerHTML=GH.connected?`${GH.avatar?`<img src="${esc(GH.avatar)}" alt="">`:''}@${esc(GH.login)}`
+    :GH.installed?'<button id="ghBtn">Connect GitHub</button>':'';
+  if($('#ghBtn'))$('#ghBtn').onclick=()=>githubLogin(close);
+}
+// gh's browser sign-in: show the one-time code, open github.com/login/device, wait for approval
+async function githubLogin(back){
+  const msg=(t,cls)=>{open(`<h3>Connect GitHub</h3><p class="${cls}">${esc(t)}</p><div class="row"><button type="button" id="b">Back</button></div>`);$('#b').onclick=back};
+  open(`<h3>Connect GitHub</h3><p class="m">Starting sign-in…</p>`);
+  let f;try{f=await api('/api/app/github/login','POST',{})}catch(e){return msg(e.message,'err')}
+  if(f.state==='failed'||!f.code)return msg(f.error||'Could not start sign-in','err');
+  open(`<h3>Connect GitHub</h3>
+    <p class="m">Copy this one-time code, then paste it on GitHub and approve <b>GitHub CLI</b>. Orch uses it to push branches, open pull requests and merge, under your own account.</p>
+    <div class="devcode">${esc(f.code)}</div>
+    <div class="row" style="justify-content:center;margin-top:0"><button type="button" id="go" class="primary">Copy code and open GitHub</button></div>
+    <p class="m" id="ghwait" style="text-align:center">Waiting for you to approve on GitHub…</p>
+    <div class="row"><button type="button" id="cx">Cancel</button></div>`);
+  $('#go').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(f.code).catch(()=>{});window.open(f.url,'_blank','noopener')};
+  let live=true;$('#cx').onclick=async()=>{live=false;await api('/api/app/github/cancel','POST',{}).catch(()=>{});back()};
+  while(live){await new Promise(r=>setTimeout(r,2000));if(!live||!$('#ghwait'))return;
+    const a=await api('/api/app/github?refresh=1').catch(()=>null);if(!a)continue;
+    if(a.connected){await who();open(`<h3>GitHub connected</h3><p>Signed in as <b>@${esc(a.login)}</b>.</p><div class="row"><button type="button" id="b" class="primary">Continue</button></div>`);$('#b').onclick=back;return}
+    if(a.login_flow.state==='failed')return msg(a.login_flow.error,'err')}
+}
+document.addEventListener('click',async e=>{
+  if(e.target.closest('[data-gh]')){const step=$('.steps')?()=>wizard(1):settingsDialog;githubLogin(step)}
+  if(e.target.closest('[data-ghout]')&&confirm('Disconnect GitHub? This signs the GitHub CLI out on this computer.')){await api('/api/app/github/logout','POST',{}).catch(err=>alert(err.message));await who(true);settingsDialog()}
+});
 function banner(){
   const missing=C.items.filter(i=>i.required&&!i.ok).map(i=>i.name);
   $('#banner').classList.toggle('on',!!missing.length&&O&&O.settings.setup_done);

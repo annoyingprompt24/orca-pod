@@ -11,6 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .github import commit_task
 from .store import Board
 
 PLAN_SCHEMA = {
@@ -320,6 +321,12 @@ A previous attempt at this task was interrupted, sent back for rework, or paused
                 if auto is None:
                     auto = board.settings()["auto_advance"]
                 nxt = "done" if auto else "review"
+                if self.use_worktrees:  # put the agent's work on its branch so it can be reviewed, pushed and merged
+                    try:
+                        if commit_task(cwd, {**board.get(tid), "summary": summary}):
+                            board.event(tid, f"committed work to {board.get(tid)['branch']}")
+                    except Exception as e:  # noqa: BLE001 - never lose the result over a commit problem
+                        board.event(tid, f"could not commit work: {e}")
                 board.event(tid, f"finished -> {nxt}" + (" (auto-advance)" if auto else ""))
                 board.update(tid, by=self.agent, status=nxt, summary=summary)
         except Exception as e:  # noqa: BLE001 - surface any failure on the card

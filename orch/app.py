@@ -3,14 +3,27 @@ import json
 import re
 import subprocess
 import threading
+import time
 from pathlib import Path
 
-from . import config
+from . import config, github
 from .advisor import Advisor
 from .runner import Runner, kill_children, plan
 from .store import Board
 
 MODES = ("local",)  # "host" and "join" arrive with board sync (docs/multi-user.md)
+ONLINE_SECONDS = 12    # a viewer that polled this recently is online
+AWAY_SECONDS = 120     # ... and shown as idle until this, then offline
+PR_POLL_SECONDS = 60
+SYSTEM_AUTHORS = {"import", "planner", "advisor", "github"}
+
+
+def human(by: str) -> str:
+    """The person behind a journal author, or '' for agents and orch itself."""
+    by = by.removesuffix(" (file edit)")
+    if not by or ":" in by or by in SYSTEM_AUTHORS or by.startswith("orch"):
+        return ""
+    return by
 
 
 class Project:
@@ -25,8 +38,83 @@ class Project:
                                                               daemon=True).start()
         self.planning = {"busy": False, "error": ""}
         self.mode = "local"
+        self.presence: dict[str, dict] = {}  # viewer id -> {user, node, github, avatar, seen, idle}
+        self._authors = (-1, [])  # (journal size, people who ever changed the board)
+        self._stop = threading.Event()
         self.runner.start()
         self.advisor.start_monitor()
+        threading.Thread(target=self._poll_prs, daemon=True).start()
+
+    # who is here
+    def touch(self, client: str, idle: bool):
+        if not re.match(r"^[A-Za-z0-9_-]{1,40}$", client or ""):
+            return
+        acct = github.account()
+        self.presence[client] = {"user": self.board.user, "node": self.board.node, "seen": time.time(), "idle": idle,
+                                 "github": acct.get("login", ""), "avatar": acct.get("avatar", ""), "role": "host"}
+
+    def members(self) -> list[dict]:
+        now, people = time.time(), {}
+        for cid, p in list(self.presence.items()):
+            age = now - p["seen"]
+            if age > AWAY_SECONDS:
+                self.presence.pop(cid, None)
+                continue
+            status = "online" if age <= ONLINE_SECONDS and not p["idle"] else "idle"
+            cur = people.setdefault((p["user"], p["node"]), {**p, "status": status})
+            if status == "online":  # any active tab makes the person online
+                cur["status"] = "online"
+            cur["seen"] = max(cur["seen"], p["seen"])
+        out = []
+        for (user, node), p in people.items():
+            out.append({"name": user, "node": node, "status": p["status"], "role": p["role"], "github": p["github"],
+                        "avatar": p["avatar"], "seen": p["seen"], "you": user == self.board.user,
+                        "agents": len(self.runner.active) if user == self.board.user else 0})
+        here = {m["name"] for m in out}
+        for name, last in self._journal_authors():
+            if name not in here:
+                out.append({"name": name, "node": "", "status": "offline", "role": "", "github": "", "avatar": "",
+                            "seen": last, "you": name == self.board.user, "agents": 0})
+        rank = {"online": 0, "idle": 1, "offline": 2}
+        return sorted(out, key=lambda m: (rank[m["status"]], not m["you"], -m["seen"]))
+
+    def _journal_authors(self) -> list[tuple[str, float]]:
+        try:
+            size = self.board.journal_file.stat().st_size
+        except OSError:
+            return []
+        if self._authors[0] != size:
+            last: dict[str, float] = {}
+            for ev in self.board.journal():
+                name = human(ev.get("by", ""))
+                if name:
+                    last[name] = ev["ts"]
+            self._authors = (size, sorted(last.items(), key=lambda kv: -kv[1]))
+        return self._authors[1]
+
+    # pull requests
+    def _poll_prs(self):
+        while not self._stop.wait(PR_POLL_SECONDS):
+            for t in self.board.list():
+                if (t.get("pr") or {}).get("state") == "OPEN":
+                    self.refresh_pr(t["id"], quiet=True)
+
+    def refresh_pr(self, tid: str, quiet: bool = False) -> dict:
+        t = self.board.get(tid)
+        pr = t.get("pr") or {}
+        if not pr.get("number"):
+            raise ValueError(f"{tid} has no pull request")
+        try:
+            st = github.pr_status(self.board.root, pr["number"])
+        except github.GitHubError:
+            if quiet:
+                return t
+            raise
+        t = self.board.update(tid, by="github", pr={**pr, **st})
+        if st["state"] == "MERGED" and t["status"] in ("review", "ready", "failed"):
+            self.board.event(tid, f"pull request #{st['number']} was merged on GitHub -> done")
+            t = self.board.update(tid, by="github", status="done")
+        return t
 
     def run_plan(self, goal: str):
         self.planning.update(busy=True, error="")
@@ -37,6 +125,7 @@ class Project:
         self.planning["busy"] = False
 
     def stop(self):
+        self._stop.set()
         self.advisor.stop_monitor()
         self.runner.shutdown()
 
@@ -92,14 +181,23 @@ class App:
         config.remember(pid, root, board.project()["name"])
         return pid
 
-    def create(self, name: str, parent: str = "", git: bool = True, scope: str = "") -> str:
-        name = name.strip()
+    def create(self, name: str, parent: str = "", git: bool = True, scope: str = "", repo: str = "") -> str:
+        name = name.strip() or (github.parse_remote(repo) or repo).split("/")[-1].strip()
         if not name:
             raise ValueError("name is required")
         folder = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name).strip(" .") or "project"
         root = Path(parent or config.settings()["projects_dir"]).expanduser() / folder
         if root.exists() and any(root.iterdir()):
             raise ValueError(f"{root} already exists and is not empty; use Add existing folder instead")
+        if repo.strip():  # clone an existing GitHub repo instead of starting empty
+            if root.exists():
+                root.rmdir()
+            github.clone(repo, root)
+            exclude = root / ".git" / "info" / "exclude"
+            exclude.parent.mkdir(parents=True, exist_ok=True)
+            with exclude.open("a", encoding="utf-8") as f:
+                f.write("\n# orch\n.board/\n")
+            git = False
         root.mkdir(parents=True, exist_ok=True)
         if git:
             _git(root, "-c", "init.defaultBranch=main", "init", "-q")
@@ -166,3 +264,4 @@ class App:
         for pid in list(self.running):
             self.stop(pid, remember=False)  # keep running=True so they resume next time
         kill_children()  # planner/advisor runs
+        github.login_cancel()  # a GitHub sign-in still waiting for approval

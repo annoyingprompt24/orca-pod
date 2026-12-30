@@ -17,6 +17,11 @@ INSTALL = {
         "macos": "xcode-select --install",
         "linux": "sudo apt install git     (or your distro's package manager)",
     },
+    "gh": {
+        "windows": "winget install --id GitHub.cli -e",
+        "macos": "brew install gh     (or download from https://cli.github.com)",
+        "linux": "see https://github.com/cli/cli#installation (e.g. sudo apt install gh)",
+    },
     "tailscale": {
         "windows": "winget install --id tailscale.tailscale -e",
         "macos": "Install from the Mac App Store or https://tailscale.com/download/mac",
@@ -83,6 +88,19 @@ def check_tailscale() -> dict:
     return {**out, "ok": True, "detail": f"connected as {user or 'unknown'} · {me.get('DNSName', '').rstrip('.')}"}
 
 
+def check_github() -> dict:
+    from . import github
+    out = {"id": "github", "name": "GitHub", "required": False,
+           "why": "Optional: publish projects, open pull requests and merge from the board.",
+           "fix": INSTALL["gh"][PLATFORM]}
+    a = github.account()
+    if not a["installed"]:
+        return {**out, "ok": False, "detail": "GitHub CLI (gh) not installed"}
+    if not a["connected"]:
+        return {**out, "ok": False, "detail": "not connected", "fix": "", "action": "github_login"}
+    return {**out, "ok": True, "detail": f"connected as @{a['login']}", "avatar": a.get("avatar", "")}
+
+
 def check_python() -> dict:
     ok = sys.version_info >= (3, 10)
     return {"id": "python", "name": "Python", "required": True, "ok": ok,
@@ -90,5 +108,5 @@ def check_python() -> dict:
 
 
 def run_all() -> dict:
-    items = [check_python(), check_claude(), check_git(), check_tailscale()]
+    items = [check_python(), check_claude(), check_git(), check_github(), check_tailscale()]
     return {"platform": PLATFORM, "items": items, "ready": all(i["ok"] for i in items if i["required"])}

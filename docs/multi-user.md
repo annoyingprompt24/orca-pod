@@ -1,14 +1,15 @@
 # Multi-user orch: design
 
-Status: **steps 1 and 4a done** (journal + project id; project overview, setup wizard, settings, cross-platform).
-Sharing itself is planned.
+Status: **steps 1, 4a and 5 done** (journal + project id; overview, setup wizard, settings, cross-platform;
+GitHub PR workflow and user bar). Sharing the board itself (steps 2, 3, 4b) is next.
 
 ## Goals
 
 - Each person runs their own orch (UI + worker) on their own machine, using their own Claude login or API key.
 - Boards are synced: everyone sees the same tasks, status, history, scope, branches and commits.
 - Nobody can start, retry or answer tasks on someone else's agent.
-- All traffic stays inside the tailnet (Tailscale, peer to peer). No credentials are ever sent to another machine.
+- Board traffic stays inside the tailnet (Tailscale, peer to peer). Code lives on GitHub (private repos), where each
+  person pushes, opens PRs and merges with their own account. No credentials are ever sent to another machine.
 - Hosting is built into orch: any member can host a project, and hosting can move between members without
   losing state.
 
@@ -118,11 +119,16 @@ host rejoins (step 4).
 
 ## Git
 
-- Each orch serves its project repo over the tailnet (`git http-backend`). The host's copy is the shared origin;
-  clients push `task/T-nnn` branches to it and fetch eagerly.
-- Agents work in local worktrees as today. Review = branch/PR review; merging to main stays a human action.
-- A task whose deps are done starts from main (after their branches are merged) or from the dep branches.
-- Artifacts move from `.board/artifacts/` into the task branch, so git carries them.
+Decided: **GitHub holds the code, Tailscale carries the board.** (Built: sign-in via `gh`, publish/clone,
+per-task PRs, squash merge with cleanup and pull, conflict hand-back to the agent; see README.)
+
+- Every member clones the project from GitHub; joining a board clones its repo with the joiner's own account.
+- Agents work in local worktrees; orch commits their work to `task/T-nnn` and the claimer opens the PR.
+  Review = PR review; merging stays a human click, and GitHub repo permissions decide who may merge.
+- Because the repo is always online, host handoff never strands branches on a laptop, and the
+  "git over the tailnet" step is dropped.
+- A task whose deps are done starts from main after their PRs are merged.
+- Later: artifacts move from `.board/artifacts/` into the task branch, so git carries them.
 
 ## Agents and costs
 
@@ -138,6 +144,7 @@ host rejoins (step 4).
 3. Claims + heartbeats + per-user workers + permission checks; Tailscale identity.
 4. ✅ (a) Overview (`orch start`), setup wizard, settings, project registry, offline/host prompt, cross-platform.
    (b) Tailnet discovery, join by code, host online, take-over and resync.
-5. Git over the tailnet, eager branch fetch, artifacts in branches.
+5. ✅ GitHub: connect, publish/clone, PR per task with status on cards, merge + pull, conflicts. (Replaces git over
+   the tailnet.) ✅ Online user bar (local presence + past contributors; remote members appear with sync).
 6. Packaging: per-OS downloads with the tsnet helper.
-7. UI: claimer on cards, online members, locked controls on others' tasks, sync-conflict notices, cost per user.
+7. UI: claimer on cards, locked controls on others' tasks, sync-conflict notices, cost per user.
